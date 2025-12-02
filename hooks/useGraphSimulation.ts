@@ -1,0 +1,192 @@
+import { useEffect, useRef } from 'react';
+import * as d3 from 'd3';
+import type { Graph } from '../types';
+
+export interface SimulationNode extends d3.SimulationNodeDatum {
+    id: string;
+}
+
+export interface SimulationLink extends d3.SimulationLinkDatum<SimulationNode> {
+    source: string | SimulationNode;
+    target: string | SimulationNode;
+}
+
+export interface ResolvedSimulationLink extends d3.SimulationLinkDatum<SimulationNode> {
+    source: SimulationNode;
+    target: SimulationNode;
+}
+
+export interface GraphSelections {
+    svg: d3.Selection<SVGSVGElement, unknown, null, undefined> | null;
+    container: d3.Selection<SVGGElement, unknown, null, undefined> | null;
+    linkGroup: d3.Selection<SVGGElement, unknown, null, undefined> | null;
+    nodeGroup: d3.Selection<SVGGElement, unknown, null, undefined> | null;
+    nodeElements: d3.Selection<d3.BaseType | SVGGElement, SimulationNode, SVGGElement, unknown> | null;
+    linkElements: d3.Selection<d3.BaseType | SVGLineElement, ResolvedSimulationLink, SVGGElement, unknown> | null;
+    dragHandler: d3.DragBehavior<SVGGElement, SimulationNode, SimulationNode | d3.SubjectPosition> | null;
+    zoomHandler: d3.ZoomBehavior<SVGSVGElement, unknown> | null;
+}
+
+export function useGraphSimulation(
+    svgRef: React.RefObject<SVGSVGElement>,
+    graph: Graph
+) {
+    const simulationRef = useRef<d3.Simulation<SimulationNode, SimulationLink> | null>(null);
+    const selectionsRef = useRef<GraphSelections>({
+        svg: null,
+        container: null,
+        linkGroup: null,
+        nodeGroup: null,
+        nodeElements: null,
+        linkElements: null,
+        dragHandler: null,
+        zoomHandler: null
+    });
+
+    // Used to track the last click position for adding nodes
+    const lastClickPosition = useRef<{ x: number; y: number } | null>(null);
+
+    // --- Effect 1: Initialization (runs only once) ---
+    useEffect(() => {
+        if (!svgRef.current) return;
+        const svg = d3.select(svgRef.current);
+        const parent = svgRef.current.parentElement;
+        if (!parent) return;
+
+        // Clear existing content if any (useful for HMR)
+        svg.selectAll("*").remove();
+
+        const container = svg.append("g");
+        const linkGroup = container.append("g").attr("stroke", "#94a3b8").attr("stroke-opacity", 0.6);
+        const nodeGroup = container.append("g");
+
+        const simulation = d3.forceSimulation<SimulationNode, SimulationLink>()
+            .force("link", d3.forceLink<SimulationNode, SimulationLink>().id(d => d.id).distance(80))
+            .force("charge", d3.forceManyBody().strength(-200))
+            .force("center", d3.forceCenter(0, 0))
+            .force("x", d3.forceX().strength(0.1))
+            .force("y", d3.forceY().strength(0.1));
+
+        simulationRef.current = simulation;
+
+        simulation.on("tick", () => {
+            linkGroup.selectAll<SVGLineElement, ResolvedSimulationLink>("line")
+                .attr("x1", d => d.source.x!)
+                .attr("y1", d => d.source.y!)
+                .attr("x2", d => d.target.x!)
+                .attr("y2", d => d.target.y!);
+
+            nodeGroup.selectAll<SVGGElement, SimulationNode>("g")
+                .attr("transform", d => `translate(${d.x},${d.y})`);
+        });
+
+        const zoomHandler = d3.zoom<SVGSVGElement, unknown>()
+            .scaleExtent([0.1, 4])
+            .on("zoom", event => container.attr("transform", event.transform));
+
+        svg.on("dblclick.zoom", null);
+
+        const dragHandler = d3.drag<SVGGElement, SimulationNode>()
+            .on("start", (event) => {
+                if (!event.active) simulation.alphaTarget(0.3).restart();
+                event.subject.fx = event.subject.x;
+                event.subject.fy = event.subject.y;
+            })
+            .on("drag", (event) => {
+                event.subject.fx = event.x;
+                event.subject.fy = event.y;
+            })
+            .on("end", (event) => {
+                if (!event.active) simulation.alphaTarget(0);
+                // Keep the node fixed at the new position
+                // event.subject.fx = null;
+                // event.subject.fy = null;
+            });
+
+        const resizeObserver = new ResizeObserver(entries => {
+            for (let entry of entries) {
+                const { width, height } = entry.contentRect;
+                svg.attr('width', width).attr('height', height).attr('viewBox', [-width / 2, -height / 2, width, height]);
+            }
+        });
+        resizeObserver.observe(parent);
+
+        selectionsRef.current = {
+            svg,
+            container,
+            linkGroup,
+            nodeGroup,
+            nodeElements: null,
+            linkElements: null,
+            dragHandler,
+            zoomHandler
+        };
+
+        return () => {
+            simulation.stop();
+            resizeObserver.disconnect();
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // --- Effect 2: Update graph data & visuals ---
+    useEffect(() => {
+        const { nodeGroup, linkGroup, svg, zoomHandler } = selectionsRef.current;
+        const simulation = simulationRef.current;
+        if (!simulation || !nodeGroup || !linkGroup || !svg || !zoomHandler) return;
+
+        // Preserve positions of existing nodes to prevent them from jumping
+        const oldNodes = new Map(nodeGroup.selectAll<SVGGElement, SimulationNode>("g").data().map((d) => [d.id, d]));
+        const nodes: SimulationNode[] = graph.nodes.map(node => {
+            const oldNode = oldNodes.get(node.id);
+            if (oldNode) {
+                return Object.assign({}, oldNode, node);
+            }
+            // If it's a new node from the visual editor, position it where the user clicked.
+            const position = lastClickPosition.current;
+            if (position) {
+                lastClickPosition.current = null; // Consume the position
+                return {
+                    ...node,
+                    x: position.x,
+                    y: position.y,
+                    fx: position.x, // Fix it in place initially
+                    fy: position.y,
+                };
+            }
+            return node; // Fallback for nodes added non-visually
+        });
+
+        const edges: SimulationLink[] = graph.edges.map(e => ({ source: e.source, target: e.target }));
+
+        if (graph.nodes.length === 0) {
+            svg.call(zoomHandler.transform, d3.zoomIdentity);
+        }
+
+        // Update simulation with new data
+        simulation.nodes(nodes);
+        (simulation.force("link") as d3.ForceLink<SimulationNode, SimulationLink>).links(edges);
+
+        const linkElements = linkGroup.selectAll<SVGLineElement, ResolvedSimulationLink>("line")
+            .data(edges, (d) => `${typeof d.source === 'string' ? d.source : (d.source as SimulationNode).id}-${typeof d.target === 'string' ? d.target : (d.target as SimulationNode).id}`)
+            .join("line")
+            .attr("stroke-width", 2);
+
+        const nodeElements = nodeGroup.selectAll<SVGGElement, SimulationNode>("g")
+            .data(nodes, (d: SimulationNode) => d.id)
+            .join(
+                (enter) => {
+                    const g = enter.append("g");
+                    g.append("circle").attr("r", 12).attr("stroke", "#fff").attr("stroke-width", 2);
+                    g.append("text").text((d: SimulationNode) => d.id).attr("text-anchor", "middle").attr("dy", ".35em").attr("fill", "white").style("font-size", "10px").style("font-weight", "bold").style("pointer-events", "none");
+                    return g;
+                }
+            );
+
+        selectionsRef.current.nodeElements = nodeElements;
+        selectionsRef.current.linkElements = linkElements;
+        simulation.alpha(0.3).restart();
+    }, [graph]);
+
+    return { simulationRef, selectionsRef, lastClickPosition };
+}

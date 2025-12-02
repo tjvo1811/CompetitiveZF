@@ -1,0 +1,163 @@
+@import "tailwindcss";
+@config "./tailwind.config.js";
+
+@layer base {
+  :root {
+    --st-red: #660000;
+    --st-red-light: #f27a8a;
+    --st-red-dark: #991625;
+
+    --border: #e2e8f0;
+    --input: #e2e8f0;
+    --ring: #660000;
+    --background: #ffffff;
+    --foreground: #0f172a;
+  }
+
+  .dark {
+    --border: #1e293b;
+    --input: #1e293b;
+    --ring: #660000;
+    --background: #020617;
+    --foreground: #f8fafc;
+  }
+
+  * {
+    border-color: var(--border);
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-800;
+  }
+
+  /* Dark mode overrides */
+  .dark body {
+    @apply bg-slate-900 text-slate-100;
+  }
+}
+
+@layer components {
+
+  /* Custom scrollbar */
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    @apply bg-slate-100 dark:bg-slate-800;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    @apply bg-slate-300 dark:bg-slate-600 rounded-full;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    @apply bg-slate-400 dark:bg-slate-500;
+  }
+
+  /* Primary button with St. Thomas red */
+  .btn-primary {
+    @apply bg-st-red-700 text-white px-4 py-2 rounded-lg font-medium hover:bg-st-red-800 active:bg-st-red-900 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200;
+  }
+
+  /* Secondary button */
+  .btn-secondary {
+    @apply bg-slate-200 text-slate-700 px-4 py-2 rounded-lg font-medium hover:bg-slate-300 active:bg-slate-400 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200;
+  }
+
+  /* Icon button */
+  .btn-icon {
+    @apply p-2 rounded-lg transition-colors duration-200 hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 dark:active:bg-slate-700;
+  }
+
+  /* Card component */
+  .card {
+    @apply bg-white dark:bg-slate-800 rounded-2xl shadow-lg;
+  }
+
+  /* Input field */
+  .input {
+    @apply w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-st-red-700 focus:border-transparent dark:bg-slate-700 dark:border-slate-600 dark:text-slate-100 transition-colors duration-200;
+  }
+
+  /* Red gradient backgrounds */
+  .gradient-red {
+    @apply bg-gradient-to-r from-st-red-700 to-st-red-600;
+  }
+
+  .gradient-red-subtle {
+    @apply bg-gradient-to-br from-white via-st-red-50 to-white;
+  }
+}
+
+@layer utilities {
+
+  /* Focus visible styles for accessibility */
+  .focus-visible-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-st-red-700 focus-visible:ring-offset-2;
+  }
+
+  /* Smooth transitions */
+  .transition-smooth {
+    @apply transition-all duration-300 ease-in-out;
+  }
+}
+
+/* SVG styles for graph visualization */
+svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+svg text {
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+}
+
+/* Graph node labels with better readability */
+.node-label {
+  font-weight: 600;
+  font-size: 14px;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.node-label-bg {
+  fill: white;
+  opacity: 0.9;
+  stroke: none;
+}
+
+/* Edge styles */
+.graph-edge {
+  stroke: #94a3b8;
+  stroke-width: 2;
+  transition: stroke 0.2s, stroke-width 0.2s;
+}
+
+.graph-edge:hover {
+  stroke: #660000;
+  stroke-width: 3;
+  cursor: pointer;
+}
+
+.graph-edge.selected {
+  stroke: #660000;
+  stroke-width: 3;
+}
+
+/* Grid styles */
+.graph-grid line {
+  stroke: #e2e8f0;
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.dark .graph-grid line {
+  stroke: #334155;
+}

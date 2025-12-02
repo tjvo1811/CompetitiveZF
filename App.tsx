@@ -1,0 +1,446 @@
+
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import { GoogleGenAI } from "@google/genai";
+import { Moon, Sun, Maximize2, PanelLeftClose, PanelLeft } from 'lucide-react';
+import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState } from './types';
+import { getGraphFromImage } from './services/geminiService';
+import GraphInput from './components/GraphInput';
+import GraphDisplay from './components/GraphDisplay';
+import ResultsDisplay from './components/ResultsDisplay';
+import { GithubIcon } from './components/IconComponents';
+import { useAppStore } from './stores/appStore';
+import { useUndoRedo } from './hooks/useUndoRedo';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+
+
+const DEFAULT_GRAPH: Graph = {
+    nodes: [
+        { id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' },
+        { id: 'f' }, { id: 'g' }, { id: 'h' }
+    ],
+    edges: [
+        { source: 'a', target: 'b' }, { source: 'b', target: 'c' }, { source: 'c', target: 'd' },
+        { source: 'd', target: 'e' }, { source: 'e', target: 'f' }, { source: 'f', target: 'g' },
+        { source: 'g', target: 'h' }, { source: 'h', target: 'c' }
+    ]
+};
+
+const App: React.FC = () => {
+    // App store
+    const {
+        theme,
+        toggleTheme,
+        sidebarCollapsed,
+        toggleSidebar,
+        animationSpeed,
+        autoSaveEnabled,
+    } = useAppStore();
+
+    // Graph state with undo/redo
+    const {
+        state: graph,
+        setState: setGraph,
+        undo,
+        redo,
+        canUndo,
+        canRedo,
+        reset: resetUndoHistory,
+    } = useUndoRedo(DEFAULT_GRAPH);
+
+
+
+    // Calculation state
+    const [calculationState, setCalculationState] = useState<'idle' | 'calculating' | 'error' | 'success'>('idle');
+    const [error, setError] = useState<string | null>(null);
+    const [results, setResults] = useState<CalculationResult | null>(null);
+    const [competitiveResults, setCompetitiveResults] = useState<CompetitiveCalculationResult | null>(null);
+    const [selectedSetIndex, setSelectedSetIndex] = useState(0);
+    const [selectedCompetitivePairIndex, setSelectedCompetitivePairIndex] = useState(0);
+
+    // UI state
+    const [inputMode, setInputMode] = useState<'manual' | 'image' | 'visual'>('manual');
+    const [visualEditorTool, setVisualEditorTool] = useState<'select' | 'addNode' | 'addEdge' | 'remove'>('select');
+    const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('efficient');
+    const [animationState, setAnimationState] = useState<{ isPlaying: boolean; currentStep: number; history: string[][] } | null>(null);
+    const [competitiveAnimationState, setCompetitiveAnimationState] = useState<{ isPlaying: boolean; currentStep: number } | null>(null);
+    const [sidebarTab, setSidebarTab] = useState<'input' | 'results'>('input');
+    const [isFullscreen, setIsFullscreen] = useState(false);
+
+    const ai = useMemo(() => process.env.API_KEY ? new GoogleGenAI({ apiKey: process.env.API_KEY }) : null, []);
+    const workerRef = React.useRef<Worker | null>(null);
+
+
+
+    // Keyboard shortcuts
+    useKeyboardShortcuts({
+        shortcuts: [
+            {
+                key: ' ',
+                description: 'Run analysis',
+                action: handleCalculate,
+                enabled: calculationState === 'idle',
+            },
+            {
+                key: 'r',
+                description: 'Reset graph',
+                action: () => {
+                    setGraph(DEFAULT_GRAPH);
+                    resetAllResults();
+                },
+            },
+            {
+                key: 'z',
+                ctrl: true,
+                shift: false,
+                description: 'Undo',
+                action: undo,
+                enabled: canUndo,
+            },
+            {
+                key: 'z',
+                ctrl: true,
+                shift: true,
+                description: 'Redo',
+                action: redo,
+                enabled: canRedo,
+            },
+            {
+                key: 'f',
+                description: 'Toggle fullscreen',
+                action: () => setIsFullscreen(!isFullscreen),
+            },
+            {
+                key: 'Escape',
+                description: 'Cancel action',
+                action: () => {
+                    if (isFullscreen) setIsFullscreen(false);
+                    if (animationState?.isPlaying) {
+                        setAnimationState({ ...animationState, isPlaying: false });
+                    }
+                },
+            },
+        ],
+        enabled: true,
+    });
+
+    const resetAllResults = useCallback(() => {
+        setResults(null);
+        setCompetitiveResults(null);
+        setAnimationState(null);
+        setCompetitiveAnimationState(null);
+        setError(null);
+    }, []);
+
+    const calculationIdRef = React.useRef(0);
+
+    // Worker setup
+    useEffect(() => {
+        workerRef.current = new Worker(new URL('./services/worker.ts', import.meta.url), { type: 'module' });
+
+        workerRef.current.onmessage = (e) => {
+            const { type, results, error, id } = e.data;
+
+            // Ignore results from old calculations
+            if (id !== calculationIdRef.current) return;
+
+            if (type === 'SUCCESS_COMPETITIVE') {
+                setCompetitiveResults(results);
+                setSelectedCompetitivePairIndex(0);
+                setCalculationState('success');
+                setSidebarTab('results');
+            } else if (type === 'SUCCESS_ZERO_FORCING') {
+                setResults(results);
+                setSelectedSetIndex(0);
+                setCalculationState('success');
+                setSidebarTab('results');
+            } else if (type === 'ERROR') {
+                setError(error);
+                setCalculationState('error');
+            }
+        };
+
+        return () => {
+            workerRef.current?.terminate();
+        };
+    }, []);
+
+    const handleGraphUpdate = useCallback((newGraph: Graph) => {
+        setGraph(newGraph);
+        setCalculationState('idle');
+        resetAllResults();
+        // Increment ID to invalidate any pending calculations
+        calculationIdRef.current++;
+    }, [setGraph, resetAllResults]);
+
+    function handleCalculate() {
+        setCalculationState('calculating');
+        resetAllResults();
+        setError(null);
+
+        if (!workerRef.current) return;
+
+        // Increment ID for new calculation
+        calculationIdRef.current++;
+        const id = calculationIdRef.current;
+
+        if (analysisMode === 'competitive') {
+            workerRef.current.postMessage({ type: 'CALCULATE_COMPETITIVE', graph, id });
+        } else {
+            workerRef.current.postMessage({ type: 'CALCULATE_ZERO_FORCING', graph, mode: analysisMode, id });
+        }
+    }
+
+    const handleImageAnalysis = useCallback(async (file: File) => {
+        if (!ai) {
+            setError("Gemini API key is not configured.");
+            setCalculationState('error');
+            return;
+        }
+        setCalculationState('calculating');
+        resetAllResults();
+        try {
+            const newGraph = await getGraphFromImage(ai, file);
+            handleGraphUpdate(newGraph);
+        } catch (e: any) {
+            setError(e.message || "Failed to analyze image with Gemini.");
+            setCalculationState('error');
+        } finally {
+            setCalculationState('idle');
+        }
+    }, [ai, handleGraphUpdate, resetAllResults]);
+
+    const handleSelectSet = useCallback((index: number) => {
+        setSelectedSetIndex(index);
+        setAnimationState(null);
+    }, []);
+
+    const handleSelectCompetitivePair = useCallback((index: number) => {
+        setSelectedCompetitivePairIndex(index);
+        setCompetitiveAnimationState(null);
+    }, []);
+
+    const handleResetCompetition = useCallback(() => {
+        setCompetitiveAnimationState(prev => prev ? { ...prev, isPlaying: false, currentStep: 0 } : null);
+    }, []);
+
+    const selectedResult: ResultDetail | undefined = useMemo(() => results?.results[selectedSetIndex], [results, selectedSetIndex]);
+    const selectedCompetitivePair = useMemo(() => competitiveResults?.results[selectedCompetitivePairIndex], [competitiveResults, selectedCompetitivePairIndex]);
+
+    const currentGameState: GameState | null = useMemo(() => {
+        if (analysisMode !== 'competitive' || !selectedCompetitivePair) return null;
+        const currentStep = competitiveAnimationState?.currentStep ?? 0;
+        return selectedCompetitivePair.history[currentStep] || null;
+    }, [analysisMode, selectedCompetitivePair, competitiveAnimationState]);
+
+    const handleStartAnimation = useCallback(() => {
+        if (selectedResult) {
+            setAnimationState({ isPlaying: true, currentStep: 0, history: selectedResult.history });
+        }
+    }, [selectedResult]);
+
+    const handleStartCompetitiveAnimation = useCallback(() => {
+        if (selectedCompetitivePair) {
+            setCompetitiveAnimationState({ isPlaying: true, currentStep: 0 });
+        }
+    }, [selectedCompetitivePair]);
+
+    const handleSetAnalysisMode = useCallback((mode: AnalysisMode) => {
+        setAnalysisMode(mode);
+        resetAllResults();
+        setCalculationState('idle');
+    }, [resetAllResults]);
+
+    const handleSetInputMode = useCallback((mode: 'manual' | 'image' | 'visual') => {
+        setInputMode(mode);
+        if (mode !== 'visual') setVisualEditorTool('select');
+    }, []);
+
+
+
+    return (
+        <div className={`min-h-screen flex flex-col ${isFullscreen ? 'fixed inset-0 z-50' : ''}`}>
+            {/* Header */}
+            <header className="bg-st-red-700 shadow-md sticky top-0 z-10">
+                <div className="w-full px-4 sm:px-6 lg:px-8">
+                    <div className="relative flex justify-between items-center py-3">
+                        <div className="flex items-center space-x-3 z-10">
+                            <button
+                                onClick={toggleSidebar}
+                                className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
+                                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                            >
+                                {sidebarCollapsed ? <PanelLeft className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+                            </button>
+                            <img src="/st-thomas-logo.png" alt="University of St. Thomas Logo" className="h-14 w-auto" />
+                        </div>
+
+                        <h1 className="absolute left-1/2 -translate-x-1/2 text-xl sm:text-2xl font-bold text-white tracking-tight whitespace-nowrap">Zero Forcing Set Analyzer</h1>
+
+                        <div className="flex items-center space-x-2 z-10">
+                            <button
+                                onClick={toggleTheme}
+                                className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
+                                aria-label="Toggle theme"
+                            >
+                                {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+                            </button>
+                            <button
+                                onClick={() => setIsFullscreen(!isFullscreen)}
+                                className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
+                                aria-label="Toggle fullscreen"
+                            >
+                                <Maximize2 className="h-5 w-5" />
+                            </button>
+                            <a
+                                href="https://github.com/google/genai-projects/tree/main/zero-forcing-set-analyzer"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
+                                aria-label="View on GitHub"
+                            >
+                                <GithubIcon className="h-6 w-6" />
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+
+
+            {/* Main content */}
+            <main className="flex-grow w-full max-w-screen-2xl mx-auto p-4 sm:p-6 lg:p-8">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full">
+                    {/* Sidebar */}
+                    <div className={`${sidebarCollapsed ? 'hidden lg:block lg:col-span-1' : 'lg:col-span-3'} space-y-6 transition-all duration-300`}>
+                        {!sidebarCollapsed && (
+                            <div className="card overflow-hidden">
+                                <div className="flex border-b border-slate-200 dark:border-slate-700">
+                                    <button
+                                        onClick={() => setSidebarTab('input')}
+                                        className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors ${sidebarTab === 'input'
+                                            ? 'bg-white dark:bg-slate-800 text-st-red-700 border-b-2 border-st-red-700'
+                                            : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                            }`}
+                                    >
+                                        Input & Settings
+                                    </button>
+                                    <button
+                                        onClick={() => setSidebarTab('results')}
+                                        disabled={!results && !competitiveResults}
+                                        className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors ${sidebarTab === 'results'
+                                            ? 'bg-white dark:bg-slate-800 text-st-red-700 border-b-2 border-st-red-700'
+                                            : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed'
+                                            }`}
+                                    >
+                                        Results
+                                    </button>
+                                </div>
+
+                                <div className="p-0">
+                                    {sidebarTab === 'input' && (
+                                        <div className="p-6 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto">
+                                            <GraphInput
+                                                onGraphUpdate={handleGraphUpdate}
+                                                onCalculate={handleCalculate}
+                                                onImageAnalysis={handleImageAnalysis}
+                                                isCalculating={calculationState === 'calculating'}
+                                                geminiAvailable={!!ai}
+                                                inputMode={inputMode}
+                                                setInputMode={handleSetInputMode}
+                                                visualEditorTool={visualEditorTool}
+                                                setVisualEditorTool={setVisualEditorTool}
+                                                graph={graph}
+                                                analysisMode={analysisMode}
+                                                setAnalysisMode={handleSetAnalysisMode}
+                                            />
+                                            {calculationState === 'error' && (
+                                                <div className="mt-4 bg-red-100 dark:bg-red-900/30 border-l-4 border-red-500 text-red-700 dark:text-red-300 p-4 rounded-md" role="alert">
+                                                    <p className="font-bold">Error</p>
+                                                    <p>{error}</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {sidebarTab === 'results' && (results || competitiveResults) && (
+                                        <div className="p-6 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto">
+                                            <ResultsDisplay
+                                                results={results}
+                                                competitiveResults={competitiveResults}
+                                                onAnimate={handleStartAnimation}
+                                                animationState={animationState}
+                                                setAnimationState={setAnimationState}
+                                                analysisMode={analysisMode}
+                                                selectedSetIndex={selectedSetIndex}
+                                                onSelectSet={handleSelectSet}
+                                                selectedCompetitivePairIndex={selectedCompetitivePairIndex}
+                                                onSelectCompetitivePair={handleSelectCompetitivePair}
+                                                onResetCompetition={handleResetCompetition}
+                                                gameState={currentGameState}
+                                                competitiveAnimationState={competitiveAnimationState}
+                                                setCompetitiveAnimationState={setCompetitiveAnimationState}
+                                                onStartCompetitiveAnimation={handleStartCompetitiveAnimation}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Graph visualization */}
+                    <div className={`${sidebarCollapsed ? 'lg:col-span-11' : 'lg:col-span-9'} card p-4 flex flex-col min-h-[500px] lg:min-h-0 transition-all duration-300`}>
+                        <div className="flex justify-between items-center mb-2">
+                            <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Graph Visualization</h2>
+                            <div className="flex items-center space-x-2 text-xs text-slate-500 dark:text-slate-400">
+                                {canUndo && (
+                                    <button onClick={undo} className="btn-icon" title="Undo (Ctrl+Z)">
+                                        Undo
+                                    </button>
+                                )}
+                                {canRedo && (
+                                    <button onClick={redo} className="btn-icon" title="Redo (Ctrl+Shift+Z)">
+                                        Redo
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex-grow w-full h-full relative">
+                            <GraphDisplay
+                                graph={graph}
+                                coloredNodes={new Set(animationState?.history[animationState.currentStep] || selectedResult?.set || [])}
+                                highlightedNodes={new Set(selectedResult?.set || [])}
+                                isAnimating={!!animationState?.isPlaying}
+                                inputMode={inputMode}
+                                visualEditorTool={visualEditorTool}
+                                onGraphUpdate={handleGraphUpdate}
+                                analysisMode={analysisMode}
+                                gameState={currentGameState}
+                                initialBlue={new Set(selectedCompetitivePair?.setBlue)}
+                                initialRed={new Set(selectedCompetitivePair?.setRed)}
+                            />
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            {/* Status bar */}
+            <footer className="bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 px-4 py-2">
+                <div className="max-w-screen-2xl mx-auto flex justify-between items-center text-xs text-slate-600 dark:text-slate-400">
+                    <div>
+                        Mode: <span className="font-medium text-st-red-700 dark:text-st-red-400">{analysisMode}</span>
+                        {inputMode === 'visual' && (
+                            <> | Tool: <span className="font-medium">{visualEditorTool}</span></>
+                        )}
+                    </div>
+                    <div>
+                        Vertices: <span className="font-medium">{graph.nodes.length}</span> |
+                        Edges: <span className="font-medium">{graph.edges.length}</span>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    );
+};
+
+export default App;

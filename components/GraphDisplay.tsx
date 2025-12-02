@@ -1,0 +1,137 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { Graph, AnalysisMode, GameState } from '../types';
+import { MaximizeIcon, MinimizeIcon, PlusIcon, MinusIcon } from './IconComponents';
+import { useGraphSimulation, SimulationNode } from '../hooks/useGraphSimulation';
+import { useGraphInteractionWithTooltip } from '../hooks/useGraphInteraction';
+
+interface GraphDisplayProps {
+    graph: Graph;
+    coloredNodes: Set<string>;
+    highlightedNodes: Set<string>;
+    isAnimating: boolean;
+    inputMode: 'manual' | 'image' | 'visual';
+    visualEditorTool: 'select' | 'addNode' | 'addEdge' | 'remove';
+    onGraphUpdate: (graph: Graph) => void;
+    analysisMode: AnalysisMode;
+    gameState: GameState | null;
+    initialBlue: Set<string>;
+    initialRed: Set<string>;
+}
+
+const GraphDisplay: React.FC<GraphDisplayProps> = ({
+    graph,
+    coloredNodes,
+    highlightedNodes,
+    isAnimating,
+    inputMode,
+    visualEditorTool,
+    onGraphUpdate,
+    analysisMode,
+    gameState,
+    initialBlue,
+    initialRed
+}) => {
+    const svgRef = useRef<SVGSVGElement>(null);
+    const tooltipRef = useRef<HTMLDivElement>(null);
+    const [isExpanded, setIsExpanded] = useState(false);
+
+    // 1. Initialize Simulation
+    const { selectionsRef, lastClickPosition } = useGraphSimulation(svgRef, graph);
+
+    // 2. Initialize Interaction
+    const { edgeStartNode } = useGraphInteractionWithTooltip(
+        selectionsRef,
+        tooltipRef,
+        graph,
+        inputMode,
+        visualEditorTool,
+        onGraphUpdate,
+        lastClickPosition
+    );
+
+    // 3. Handle Color and Style Updates
+    useEffect(() => {
+        const circles = selectionsRef.current.nodeElements?.select("circle");
+        if (!circles) return;
+
+        const fillFunction = (d: SimulationNode) => {
+            if (analysisMode === 'competitive' && gameState) {
+                const color = gameState.get(d.id);
+                if (color === 'blue') return '#2563eb'; // blue-600
+                if (color === 'red') return '#dc2626'; // red-600
+                return '#e5e7eb'; // uncolored: gray-200
+            }
+
+            // Standard mode coloring
+            if (edgeStartNode?.id === d.id) return "#ef4444"; // red-500 for selection
+            if (isAnimating) {
+                return coloredNodes.has(d.id) ? "#334155" : "#fca5a5";
+            } else {
+                if (highlightedNodes.has(d.id)) return "#dc2626"; // red-600
+                if (coloredNodes.has(d.id)) return "#334155";
+                return "#fca5a5"; // red-300
+            }
+        };
+
+        const pulseFunction = (d: SimulationNode) => {
+            if (analysisMode === 'competitive') {
+                return initialBlue.has(d.id) || initialRed.has(d.id);
+            }
+            return !isAnimating && highlightedNodes.has(d.id);
+        };
+
+        circles.classed("animate-pulse-strong", pulseFunction);
+        circles.transition().duration(200).attr("fill", fillFunction);
+    }, [coloredNodes, highlightedNodes, isAnimating, edgeStartNode, graph, analysisMode, gameState, initialBlue, initialRed, selectionsRef]);
+
+    const handleZoomIn = () => {
+        const { svg, zoomHandler } = selectionsRef.current;
+        if (svg && zoomHandler) {
+            svg.transition().duration(250).call(zoomHandler.scaleBy, 1.2);
+        }
+    };
+
+    const handleZoomOut = () => {
+        const { svg, zoomHandler } = selectionsRef.current;
+        if (svg && zoomHandler) {
+            svg.transition().duration(250).call(zoomHandler.scaleBy, 1 / 1.2);
+        }
+    };
+
+    return (
+        <div className={isExpanded ? "fixed inset-0 bg-slate-50 z-50" : "w-full h-full absolute inset-0 bg-slate-50 overflow-hidden"}>
+            <svg ref={svgRef}></svg>
+            <div
+                ref={tooltipRef}
+                className="absolute opacity-0 pointer-events-none bg-slate-900 text-white text-xs rounded-md px-2 py-1 shadow-lg transition-opacity duration-200 z-20"
+            ></div>
+            <div className="absolute top-2 right-2 flex flex-col space-y-2">
+                <button
+                    onClick={() => setIsExpanded(!isExpanded)}
+                    className="p-2 bg-white/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white transition"
+                    aria-label={isExpanded ? 'Collapse View' : 'Expand View'}
+                >
+                    {isExpanded ? <MinimizeIcon className="h-5 w-5 text-slate-700" /> : <MaximizeIcon className="h-5 w-5 text-slate-700" />}
+                </button>
+            </div>
+            <div className="absolute bottom-4 right-4 flex flex-col space-y-2">
+                <button
+                    onClick={handleZoomIn}
+                    className="p-2 bg-white/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white transition"
+                    aria-label="Zoom In"
+                >
+                    <PlusIcon className="h-5 w-5 text-slate-700" />
+                </button>
+                <button
+                    onClick={handleZoomOut}
+                    className="p-2 bg-white/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white transition"
+                    aria-label="Zoom Out"
+                >
+                    <MinusIcon className="h-5 w-5 text-slate-700" />
+                </button>
+            </div>
+        </div>
+    );
+};
+
+export default GraphDisplay;
