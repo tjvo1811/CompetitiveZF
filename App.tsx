@@ -292,7 +292,7 @@ const App: React.FC = () => {
                                 <Maximize2 className="h-5 w-5" />
                             </button>
                             <a
-                                href="https://github.com/google/genai-projects/tree/main/zero-forcing-set-analyzer"
+                                href="https://github.com/tjvo1811/zero-forcing-set-analyzer-ver.-2"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
