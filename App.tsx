@@ -2,11 +2,13 @@
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { Moon, Sun, Maximize2, PanelLeftClose, PanelLeft } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState } from './types';
 import { getGraphFromImage } from './services/geminiService';
 import GraphInput from './components/GraphInput';
 import GraphDisplay from './components/GraphDisplay';
 import ResultsDisplay from './components/ResultsDisplay';
+import CommandPalette, { useCommandPalette } from './components/CommandPalette';
 import { GithubIcon } from './components/IconComponents';
 import { useAppStore } from './stores/appStore';
 import { useUndoRedo } from './hooks/useUndoRedo';
@@ -170,6 +172,8 @@ const App: React.FC = () => {
         resetAllResults();
         // Increment ID to invalidate any pending calculations
         calculationIdRef.current++;
+        // Auto-switch back to input tab when graph changes
+        setSidebarTab('input');
     }, [setGraph, resetAllResults]);
 
     function handleCalculate() {
@@ -255,7 +259,21 @@ const App: React.FC = () => {
         if (mode !== 'visual') setVisualEditorTool('select');
     }, []);
 
+    // Command palette
+    const handleResetGraph = useCallback(() => {
+        setGraph(DEFAULT_GRAPH);
+        resetAllResults();
+    }, [setGraph, resetAllResults]);
 
+    const commandPalette = useCommandPalette({
+        onAnalyze: handleCalculate,
+        onReset: handleResetGraph,
+        onToggleTheme: toggleTheme,
+        onSetInputMode: handleSetInputMode,
+        onSetAnalysisMode: handleSetAnalysisMode,
+        inputMode,
+        analysisMode,
+    });
 
     return (
         <div className={`min-h-screen flex flex-col ${isFullscreen ? 'fixed inset-0 z-50' : ''}`}>
@@ -311,85 +329,136 @@ const App: React.FC = () => {
             <main className="flex-grow w-full max-w-screen-2xl mx-auto p-4 sm:p-6 lg:p-8">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full">
                     {/* Sidebar */}
-                    <div className={`${sidebarCollapsed ? 'hidden lg:block lg:col-span-1' : 'lg:col-span-3'} space-y-6 transition-all duration-300`}>
+                    <AnimatePresence mode="wait">
                         {!sidebarCollapsed && (
-                            <div className="card overflow-hidden">
-                                <div className="flex border-b border-slate-200 dark:border-slate-700">
-                                    <button
-                                        onClick={() => setSidebarTab('input')}
-                                        className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors ${sidebarTab === 'input'
-                                            ? 'bg-white dark:bg-slate-800 text-st-red-700 border-b-2 border-st-red-700'
-                                            : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                            }`}
-                                    >
-                                        Input & Settings
-                                    </button>
-                                    <button
-                                        onClick={() => setSidebarTab('results')}
-                                        disabled={!results && !competitiveResults}
-                                        className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors ${sidebarTab === 'results'
-                                            ? 'bg-white dark:bg-slate-800 text-st-red-700 border-b-2 border-st-red-700'
-                                            : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed'
-                                            }`}
-                                    >
-                                        Results
-                                    </button>
-                                </div>
-
-                                <div className="p-0">
-                                    {sidebarTab === 'input' && (
-                                        <div className="p-6 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto">
-                                            <GraphInput
-                                                onGraphUpdate={handleGraphUpdate}
-                                                onCalculate={handleCalculate}
-                                                onImageAnalysis={handleImageAnalysis}
-                                                isCalculating={calculationState === 'calculating'}
-                                                geminiAvailable={!!ai}
-                                                inputMode={inputMode}
-                                                setInputMode={handleSetInputMode}
-                                                visualEditorTool={visualEditorTool}
-                                                setVisualEditorTool={setVisualEditorTool}
-                                                graph={graph}
-                                                analysisMode={analysisMode}
-                                                setAnalysisMode={handleSetAnalysisMode}
-                                            />
-                                            {calculationState === 'error' && (
-                                                <div className="mt-4 bg-red-100 dark:bg-red-900/30 border-l-4 border-red-500 text-red-700 dark:text-red-300 p-4 rounded-md" role="alert">
-                                                    <p className="font-bold">Error</p>
-                                                    <p>{error}</p>
-                                                </div>
+                            <motion.div
+                                key="sidebar"
+                                initial={{ opacity: 0, x: -20, width: 0 }}
+                                animate={{ opacity: 1, x: 0, width: 'auto' }}
+                                exit={{ opacity: 0, x: -20, width: 0 }}
+                                transition={{ duration: 0.3, ease: 'easeInOut' }}
+                                className="lg:col-span-3 space-y-6"
+                            >
+                                <div className="card overflow-hidden">
+                                    <div className="flex border-b border-slate-200 dark:border-slate-700">
+                                        <button
+                                            onClick={() => setSidebarTab('input')}
+                                            className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors relative ${sidebarTab === 'input'
+                                                ? 'bg-white dark:bg-slate-800 text-st-red-700'
+                                                : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                                }`}
+                                        >
+                                            Input & Settings
+                                            {sidebarTab === 'input' && (
+                                                <motion.div
+                                                    layoutId="activeTab"
+                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700"
+                                                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                                                />
                                             )}
-                                        </div>
-                                    )}
+                                        </button>
+                                        <button
+                                            onClick={() => setSidebarTab('results')}
+                                            disabled={!results && !competitiveResults}
+                                            className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors relative ${sidebarTab === 'results'
+                                                ? 'bg-white dark:bg-slate-800 text-st-red-700'
+                                                : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed'
+                                                }`}
+                                        >
+                                            Results
+                                            {sidebarTab === 'results' && (
+                                                <motion.div
+                                                    layoutId="activeTab"
+                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700"
+                                                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                                                />
+                                            )}
+                                        </button>
+                                    </div>
 
-                                    {sidebarTab === 'results' && (results || competitiveResults) && (
-                                        <div className="p-6 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto">
-                                            <ResultsDisplay
-                                                results={results}
-                                                competitiveResults={competitiveResults}
-                                                onAnimate={handleStartAnimation}
-                                                animationState={animationState}
-                                                setAnimationState={setAnimationState}
-                                                analysisMode={analysisMode}
-                                                selectedSetIndex={selectedSetIndex}
-                                                onSelectSet={handleSelectSet}
-                                                selectedCompetitivePairIndex={selectedCompetitivePairIndex}
-                                                onSelectCompetitivePair={handleSelectCompetitivePair}
-                                                onResetCompetition={handleResetCompetition}
-                                                gameState={currentGameState}
-                                                competitiveAnimationState={competitiveAnimationState}
-                                                setCompetitiveAnimationState={setCompetitiveAnimationState}
-                                                onStartCompetitiveAnimation={handleStartCompetitiveAnimation}
-                                            />
-                                        </div>
-                                    )}
+                                    <div className="p-0 relative overflow-hidden">
+                                        <AnimatePresence mode="wait">
+                                            {sidebarTab === 'input' && (
+                                                <motion.div
+                                                    key="input-tab"
+                                                    initial={{ opacity: 0, x: -10 }}
+                                                    animate={{ opacity: 1, x: 0 }}
+                                                    exit={{ opacity: 0, x: 10 }}
+                                                    transition={{ duration: 0.2 }}
+                                                    className="p-6 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto"
+                                                >
+                                                    <GraphInput
+                                                        onGraphUpdate={handleGraphUpdate}
+                                                        onCalculate={handleCalculate}
+                                                        onImageAnalysis={handleImageAnalysis}
+                                                        isCalculating={calculationState === 'calculating'}
+                                                        geminiAvailable={!!ai}
+                                                        inputMode={inputMode}
+                                                        setInputMode={handleSetInputMode}
+                                                        visualEditorTool={visualEditorTool}
+                                                        setVisualEditorTool={setVisualEditorTool}
+                                                        graph={graph}
+                                                        analysisMode={analysisMode}
+                                                        setAnalysisMode={handleSetAnalysisMode}
+                                                    />
+                                                    <AnimatePresence>
+                                                        {calculationState === 'error' && (
+                                                            <motion.div
+                                                                initial={{ opacity: 0, y: -10 }}
+                                                                animate={{ opacity: 1, y: 0 }}
+                                                                exit={{ opacity: 0, y: -10 }}
+                                                                className="mt-4 bg-red-100 dark:bg-red-900/30 border-l-4 border-red-500 text-red-700 dark:text-red-300 p-4 rounded-md"
+                                                                role="alert"
+                                                            >
+                                                                <p className="font-bold">Error</p>
+                                                                <p>{error}</p>
+                                                            </motion.div>
+                                                        )}
+                                                    </AnimatePresence>
+                                                </motion.div>
+                                            )}
+
+                                            {sidebarTab === 'results' && (results || competitiveResults) && (
+                                                <motion.div
+                                                    key="results-tab"
+                                                    initial={{ opacity: 0, x: 10 }}
+                                                    animate={{ opacity: 1, x: 0 }}
+                                                    exit={{ opacity: 0, x: -10 }}
+                                                    transition={{ duration: 0.2 }}
+                                                    className="p-6 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto"
+                                                >
+                                                    <ResultsDisplay
+                                                        results={results}
+                                                        competitiveResults={competitiveResults}
+                                                        onAnimate={handleStartAnimation}
+                                                        animationState={animationState}
+                                                        setAnimationState={setAnimationState}
+                                                        analysisMode={analysisMode}
+                                                        selectedSetIndex={selectedSetIndex}
+                                                        onSelectSet={handleSelectSet}
+                                                        selectedCompetitivePairIndex={selectedCompetitivePairIndex}
+                                                        onSelectCompetitivePair={handleSelectCompetitivePair}
+                                                        onResetCompetition={handleResetCompetition}
+                                                        gameState={currentGameState}
+                                                        competitiveAnimationState={competitiveAnimationState}
+                                                        setCompetitiveAnimationState={setCompetitiveAnimationState}
+                                                        onStartCompetitiveAnimation={handleStartCompetitiveAnimation}
+                                                    />
+                                                </motion.div>
+                                            )}
+                                        </AnimatePresence>
+                                    </div>
                                 </div>
-                            </div>
+                            </motion.div>
                         )}
-                    </div>
+                    </AnimatePresence>
 
                     {/* Graph visualization */}
-                    <div className={`${sidebarCollapsed ? 'lg:col-span-11' : 'lg:col-span-9'} card p-4 flex flex-col min-h-[500px] lg:min-h-0 transition-all duration-300`}>
+                    <motion.div
+                        layout
+                        transition={{ duration: 0.3, ease: 'easeInOut' }}
+                        className={`${sidebarCollapsed ? 'lg:col-span-12' : 'lg:col-span-9'} card p-4 flex flex-col min-h-[500px] lg:min-h-0`}
+                    >
                         <div className="flex justify-between items-center mb-2">
                             <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Graph Visualization</h2>
                             <div className="flex items-center space-x-2 text-xs text-slate-500 dark:text-slate-400">
@@ -413,6 +482,7 @@ const App: React.FC = () => {
                                 isAnimating={!!animationState?.isPlaying}
                                 inputMode={inputMode}
                                 visualEditorTool={visualEditorTool}
+                                setVisualEditorTool={setVisualEditorTool}
                                 onGraphUpdate={handleGraphUpdate}
                                 analysisMode={analysisMode}
                                 gameState={currentGameState}
@@ -420,18 +490,27 @@ const App: React.FC = () => {
                                 initialRed={new Set(selectedCompetitivePair?.setRed)}
                             />
                         </div>
-                    </div>
+                    </motion.div>
                 </div>
             </main>
 
             {/* Status bar */}
             <footer className="bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 px-4 py-2">
                 <div className="max-w-screen-2xl mx-auto flex justify-between items-center text-xs text-slate-600 dark:text-slate-400">
-                    <div>
-                        Mode: <span className="font-medium text-st-red-700 dark:text-st-red-400">{analysisMode}</span>
+                    <div className="flex items-center gap-4">
+                        <span>
+                            Mode: <span className="font-medium text-st-red-700 dark:text-st-red-400">{analysisMode}</span>
+                        </span>
                         {inputMode === 'visual' && (
-                            <> | Tool: <span className="font-medium">{visualEditorTool}</span></>
+                            <span>Tool: <span className="font-medium">{visualEditorTool}</span></span>
                         )}
+                        <button 
+                            onClick={() => commandPalette.setIsOpen(true)}
+                            className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
+                        >
+                            <span>Commands</span>
+                            <kbd className="text-[10px] font-medium px-1 py-0.5 bg-slate-200 dark:bg-slate-600 rounded">⌘K</kbd>
+                        </button>
                     </div>
                     <div>
                         Vertices: <span className="font-medium">{graph.nodes.length}</span> |
@@ -439,6 +518,13 @@ const App: React.FC = () => {
                     </div>
                 </div>
             </footer>
+
+            {/* Command Palette */}
+            <CommandPalette
+                isOpen={commandPalette.isOpen}
+                onClose={commandPalette.close}
+                commands={commandPalette.commands}
+            />
         </div>
     );
 };

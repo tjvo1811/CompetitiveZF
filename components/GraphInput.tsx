@@ -1,7 +1,7 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import type { Graph, AnalysisMode } from '../types';
-import { UploadCloudIcon, PlayIcon, MousePointerIcon, PlusCircleIcon, Share2Icon, Trash2Icon } from './IconComponents';
+import { UploadCloudIcon, MousePointerIcon, PlusCircleIcon, Share2Icon, Trash2Icon } from './IconComponents';
 
 interface GraphInputProps {
     onGraphUpdate: (graph: Graph) => void;
@@ -16,6 +16,23 @@ interface GraphInputProps {
     graph: Graph;
     analysisMode: AnalysisMode;
     setAnalysisMode: (mode: AnalysisMode) => void;
+}
+
+// Custom debounce hook
+function useDebounce<T>(value: T, delay: number): T {
+    const [debouncedValue, setDebouncedValue] = useState<T>(value);
+
+    useEffect(() => {
+        const handler = setTimeout(() => {
+            setDebouncedValue(value);
+        }, delay);
+
+        return () => {
+            clearTimeout(handler);
+        };
+    }, [value, delay]);
+
+    return debouncedValue;
 }
 
 const GraphInput: React.FC<GraphInputProps> = ({
@@ -34,19 +51,86 @@ const GraphInput: React.FC<GraphInputProps> = ({
 }) => {
     const [text, setText] = useState('a-b, b-c, c-d, d-e, e-f, f-g, g-h, h-c');
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const debouncedText = useDebounce(text, 300);
+    const isUpdatingFromGraph = useRef(false);
 
-    const parseAndSetGraph = () => {
-        const edges = text.split(',').map(s => s.trim().split('-')).filter(arr => arr.length === 2);
+    // Parse text into graph
+    const parseTextToGraph = useCallback((input: string): Graph => {
+        const edges = input.split(',').map(s => s.trim().split('-')).filter(arr => arr.length === 2 && arr[0] && arr[1]);
         const nodeSet = new Set<string>();
         edges.forEach(([source, target]) => {
-            if (source) nodeSet.add(source);
-            if (target) nodeSet.add(target);
+            if (source) nodeSet.add(source.trim());
+            if (target) nodeSet.add(target.trim());
         });
 
-        const newGraph: Graph = {
+        return {
             nodes: Array.from(nodeSet).map(id => ({ id })),
-            edges: edges.map(([source, target]) => ({ source, target }))
+            edges: edges.map(([source, target]) => ({ source: source.trim(), target: target.trim() }))
         };
+    }, []);
+
+    // Convert graph to text format
+    const graphToText = useCallback((g: Graph): string => {
+        if (g.edges.length === 0) {
+            // If no edges, list isolated nodes
+            return g.nodes.map(n => n.id).join(', ');
+        }
+        return g.edges.map(e => `${e.source}-${e.target}`).join(', ');
+    }, []);
+
+    // Sync text when graph changes externally (e.g., from visual editor)
+    useEffect(() => {
+        // Skip if we're the ones updating the graph from text
+        if (isUpdatingFromGraph.current) {
+            isUpdatingFromGraph.current = false;
+            return;
+        }
+
+        // Convert current graph to text and update if different
+        const graphText = graphToText(graph);
+        const currentGraphFromText = parseTextToGraph(text);
+        
+        // Check if the graphs are different
+        const graphEdgeSet = new Set(graph.edges.map(e => `${e.source}-${e.target}`));
+        const textEdgeSet = new Set(currentGraphFromText.edges.map(e => `${e.source}-${e.target}`));
+        const graphNodeSet = new Set(graph.nodes.map(n => n.id));
+        const textNodeSet = new Set(currentGraphFromText.nodes.map(n => n.id));
+        
+        const edgesMatch = graphEdgeSet.size === textEdgeSet.size && 
+            [...graphEdgeSet].every(e => textEdgeSet.has(e));
+        const nodesMatch = graphNodeSet.size === textNodeSet.size && 
+            [...graphNodeSet].every(n => textNodeSet.has(n));
+        
+        if (!edgesMatch || !nodesMatch) {
+            setText(graphText);
+        }
+    }, [graph, graphToText, parseTextToGraph, text]);
+
+    // Auto-update graph when text changes (debounced)
+    useEffect(() => {
+        if (inputMode === 'manual' && debouncedText.trim()) {
+            const newGraph = parseTextToGraph(debouncedText);
+            // Only update if the graph actually changed
+            const currentNodes = new Set(graph.nodes.map(n => n.id));
+            const newNodes = new Set(newGraph.nodes.map(n => n.id));
+            const currentEdges = new Set(graph.edges.map(e => `${e.source}-${e.target}`));
+            const newEdges = new Set(newGraph.edges.map(e => `${e.source}-${e.target}`));
+            
+            const nodesChanged = currentNodes.size !== newNodes.size || 
+                [...currentNodes].some(n => !newNodes.has(n));
+            const edgesChanged = currentEdges.size !== newEdges.size || 
+                [...currentEdges].some(e => !newEdges.has(e));
+            
+            if (nodesChanged || edgesChanged) {
+                isUpdatingFromGraph.current = true;
+                onGraphUpdate(newGraph);
+            }
+        }
+    }, [debouncedText, inputMode, parseTextToGraph, onGraphUpdate, graph]);
+
+    const parseAndSetGraph = () => {
+        const newGraph = parseTextToGraph(text);
+        isUpdatingFromGraph.current = true;
         onGraphUpdate(newGraph);
     };
 

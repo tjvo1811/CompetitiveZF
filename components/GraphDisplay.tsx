@@ -1,8 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import * as d3 from 'd3';
 import type { Graph, AnalysisMode, GameState } from '../types';
 import { MaximizeIcon, MinimizeIcon, PlusIcon, MinusIcon } from './IconComponents';
 import { useGraphSimulation, SimulationNode } from '../hooks/useGraphSimulation';
 import { useGraphInteractionWithTooltip } from '../hooks/useGraphInteraction';
+import FloatingToolbar from './FloatingToolbar';
+import ContextMenu, { getNodeContextActions, getEdgeContextActions, ContextMenuAction } from './ContextMenu';
 
 interface GraphDisplayProps {
     graph: Graph;
@@ -11,6 +14,7 @@ interface GraphDisplayProps {
     isAnimating: boolean;
     inputMode: 'manual' | 'image' | 'visual';
     visualEditorTool: 'select' | 'addNode' | 'addEdge' | 'remove';
+    setVisualEditorTool: (tool: 'select' | 'addNode' | 'addEdge' | 'remove') => void;
     onGraphUpdate: (graph: Graph) => void;
     analysisMode: AnalysisMode;
     gameState: GameState | null;
@@ -25,6 +29,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     isAnimating,
     inputMode,
     visualEditorTool,
+    setVisualEditorTool,
     onGraphUpdate,
     analysisMode,
     gameState,
@@ -34,6 +39,13 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     const svgRef = useRef<SVGSVGElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
     const [isExpanded, setIsExpanded] = useState(false);
+    
+    // Context menu state
+    const [contextMenu, setContextMenu] = useState<{
+        isOpen: boolean;
+        position: { x: number; y: number };
+        actions: ContextMenuAction[];
+    }>({ isOpen: false, position: { x: 0, y: 0 }, actions: [] });
 
     // 1. Initialize Simulation
     const { selectionsRef, lastClickPosition } = useGraphSimulation(svgRef, graph);
@@ -98,6 +110,96 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         }
     };
 
+    const handleClearGraph = () => {
+        if (window.confirm("Are you sure you want to remove the whole graph? This action cannot be undone.")) {
+            onGraphUpdate({ nodes: [], edges: [] });
+        }
+    };
+
+    const closeContextMenu = useCallback(() => {
+        setContextMenu(prev => ({ ...prev, isOpen: false }));
+    }, []);
+
+    const handleDeleteNode = useCallback((nodeId: string) => {
+        const newNodes = graph.nodes.filter(n => n.id !== nodeId);
+        const newEdges = graph.edges.filter(e => e.source !== nodeId && e.target !== nodeId);
+        onGraphUpdate({ nodes: newNodes, edges: newEdges });
+    }, [graph, onGraphUpdate]);
+
+    const handleStartEdgeFromNode = useCallback((nodeId: string) => {
+        // Switch to addEdge tool and set the starting node
+        setVisualEditorTool('addEdge');
+        // The edgeStartNode will be set by clicking the node again
+    }, [setVisualEditorTool]);
+
+    const handleSelectNode = useCallback((nodeId: string) => {
+        setVisualEditorTool('select');
+    }, [setVisualEditorTool]);
+
+    const handleDeleteEdge = useCallback((edgeKey: string) => {
+        const [sourceId, targetId] = edgeKey.split('->');
+        const newEdges = graph.edges.filter(e =>
+            !(e.source === sourceId && e.target === targetId) &&
+            !(e.source === targetId && e.target === sourceId)
+        );
+        onGraphUpdate({ ...graph, edges: newEdges });
+    }, [graph, onGraphUpdate]);
+
+    // Setup right-click context menu on nodes
+    useEffect(() => {
+        const { nodeElements, linkGroup } = selectionsRef.current;
+        if (!nodeElements || !linkGroup) return;
+
+        // Only enable context menu in visual mode
+        if (inputMode !== 'visual') {
+            nodeElements.on('contextmenu', null);
+            linkGroup.selectAll('line').on('contextmenu', null);
+            return;
+        }
+
+        // Node context menu
+        nodeElements.on('contextmenu', (event: MouseEvent, d: SimulationNode) => {
+            event.preventDefault();
+            event.stopPropagation();
+            
+            const actions = getNodeContextActions(
+                d.id,
+                handleDeleteNode,
+                handleStartEdgeFromNode,
+                handleSelectNode
+            );
+            
+            setContextMenu({
+                isOpen: true,
+                position: { x: event.clientX, y: event.clientY },
+                actions,
+            });
+        });
+
+        // Edge context menu
+        linkGroup.selectAll('line').on('contextmenu', (event: MouseEvent, d: any) => {
+            event.preventDefault();
+            event.stopPropagation();
+            
+            const sourceId = typeof d.source === 'string' ? d.source : d.source.id;
+            const targetId = typeof d.target === 'string' ? d.target : d.target.id;
+            const edgeKey = `${sourceId}->${targetId}`;
+            
+            const actions = getEdgeContextActions(edgeKey, handleDeleteEdge);
+            
+            setContextMenu({
+                isOpen: true,
+                position: { x: event.clientX, y: event.clientY },
+                actions,
+            });
+        });
+
+        return () => {
+            nodeElements.on('contextmenu', null);
+            linkGroup.selectAll('line').on('contextmenu', null);
+        };
+    }, [inputMode, selectionsRef, handleDeleteNode, handleStartEdgeFromNode, handleSelectNode, handleDeleteEdge]);
+
     return (
         <div className={isExpanded ? "fixed inset-0 bg-slate-50 z-50" : "w-full h-full absolute inset-0 bg-slate-50 overflow-hidden"}>
             <svg ref={svgRef}></svg>
@@ -130,6 +232,22 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                     <MinusIcon className="h-5 w-5 text-slate-700" />
                 </button>
             </div>
+
+            {/* Floating Toolbar for Visual Editor */}
+            <FloatingToolbar
+                isVisible={inputMode === 'visual'}
+                activeTool={visualEditorTool}
+                onToolChange={setVisualEditorTool}
+                onClearGraph={handleClearGraph}
+            />
+
+            {/* Context Menu */}
+            <ContextMenu
+                isOpen={contextMenu.isOpen}
+                position={contextMenu.position}
+                onClose={closeContextMenu}
+                actions={contextMenu.actions}
+            />
         </div>
     );
 };

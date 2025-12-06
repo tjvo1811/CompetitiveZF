@@ -1,6 +1,29 @@
 import React, { useEffect, useRef, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import type { CalculationResult, CompetitiveCalculationResult, AnalysisMode, GameState } from '../types';
 import { PlayIcon, PauseIcon, RewindIcon, InfoIcon, ChevronLeftIcon, ChevronRightIcon, RotateCcwIcon, ChevronDownIcon, ChevronUpIcon } from './IconComponents';
+
+// Animation variants
+const containerVariants = {
+    hidden: { opacity: 0 },
+    visible: {
+        opacity: 1,
+        transition: {
+            staggerChildren: 0.08,
+            delayChildren: 0.1,
+        },
+    },
+};
+
+const itemVariants = {
+    hidden: { opacity: 0, y: 10 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' } },
+};
+
+const statsVariants = {
+    hidden: { opacity: 0, scale: 0.9 },
+    visible: { opacity: 1, scale: 1, transition: { duration: 0.4, ease: 'easeOut' } },
+};
 
 interface ResultsDisplayProps {
     results: CalculationResult | null;
@@ -87,92 +110,200 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
 
     if (!competitiveResults || !selectedPair) {
         return (
-            <div className="bg-white p-6 rounded-2xl shadow-lg space-y-5">
-                <h2 className="text-lg font-semibold text-slate-700">Competitive Analysis</h2>
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-lg space-y-5"
+            >
+                <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Competitive Analysis</h2>
                 <p className="text-slate-500">No disjoint efficient sets found.</p>
-            </div>
+            </motion.div>
         )
     }
 
     const totalSteps = selectedPair.history.length - 1;
 
     return (
-        <div className="space-y-5">
-            <h2 className="text-lg font-semibold text-slate-700">Competitive Analysis</h2>
+        <motion.div
+            variants={containerVariants}
+            initial="hidden"
+            animate="visible"
+            className="space-y-5"
+        >
+            <motion.h2 variants={itemVariants} className="text-lg font-semibold text-slate-700 dark:text-slate-300">Competitive Analysis</motion.h2>
 
-            <div className="grid grid-cols-2 gap-4 text-center">
-                <div className="bg-blue-100 p-3 rounded-lg">
-                    <p className="text-sm font-medium text-blue-600">Blue</p>
-                    <p className="text-2xl font-bold text-blue-700">{nodeCounts.blue}</p>
-                </div>
-                <div className="bg-red-100 p-3 rounded-lg">
-                    <p className="text-sm font-medium text-red-600">Red</p>
-                    <p className="text-2xl font-bold text-red-700">{nodeCounts.red}</p>
-                </div>
-            </div>
+            <motion.div variants={itemVariants} className="grid grid-cols-2 gap-4 text-center">
+                <motion.div
+                    variants={statsVariants}
+                    className="bg-blue-100 dark:bg-blue-900/30 p-3 rounded-lg"
+                >
+                    <p className="text-sm font-medium text-blue-600 dark:text-blue-400">Blue</p>
+                    <motion.p
+                        key={`blue-${nodeCounts.blue}`}
+                        initial={{ scale: 1.2, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="text-2xl font-bold text-blue-700 dark:text-blue-300"
+                    >
+                        {nodeCounts.blue}
+                    </motion.p>
+                </motion.div>
+                <motion.div
+                    variants={statsVariants}
+                    className="bg-red-100 dark:bg-red-900/30 p-3 rounded-lg"
+                >
+                    <p className="text-sm font-medium text-red-600 dark:text-red-400">Red</p>
+                    <motion.p
+                        key={`red-${nodeCounts.red}`}
+                        initial={{ scale: 1.2, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="text-2xl font-bold text-red-700 dark:text-red-300"
+                    >
+                        {nodeCounts.red}
+                    </motion.p>
+                </motion.div>
+            </motion.div>
 
-            <div className="bg-slate-50 border-l-4 border-slate-400 p-4 rounded-md cursor-pointer transition-colors hover:bg-slate-100" onClick={() => setIsInfoExpanded(!isInfoExpanded)}>
+            <motion.div
+                variants={itemVariants}
+                className="bg-slate-50 dark:bg-slate-900 border-l-4 border-slate-400 p-4 rounded-md cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+                onClick={() => setIsInfoExpanded(!isInfoExpanded)}
+            >
                 <div className="flex justify-between items-start">
                     <div className="flex">
                         <div className="flex-shrink-0 pt-0.5">
                             <InfoIcon className="h-5 w-5 text-slate-500" />
                         </div>
                         <div className="ml-3">
-                            {isInfoExpanded ? (
-                                <p className="text-sm text-slate-700">
-                                    A player's turn has two move types. First, a <span className="font-semibold">forcing move</span> colors a node's only uncolored neighbor, but only if all other neighbors are the same color. If no forcing move is made, a <span className="font-semibold">majority vote</span> colors uncolored nodes (no tie-breakers) or flips opponent nodes.
-                                </p>
-                            ) : (
-                                <p className="text-sm text-slate-700">
-                                    A player's turn has two move types: <span className="font-semibold">Forcing Move</span> or <span className="font-semibold">Majority Vote</span>.
-                                </p>
-                            )}
+                            <AnimatePresence mode="wait">
+                                {isInfoExpanded ? (
+                                    <motion.p
+                                        key="expanded"
+                                        initial={{ opacity: 0, height: 0 }}
+                                        animate={{ opacity: 1, height: 'auto' }}
+                                        exit={{ opacity: 0, height: 0 }}
+                                        className="text-sm text-slate-700 dark:text-slate-300"
+                                    >
+                                        A player's turn has two move types. First, a <span className="font-semibold">forcing move</span> colors a node's only uncolored neighbor, but only if all other neighbors are the same color. If no forcing move is made, a <span className="font-semibold">majority vote</span> colors uncolored nodes (no tie-breakers) or flips opponent nodes.
+                                    </motion.p>
+                                ) : (
+                                    <motion.p
+                                        key="collapsed"
+                                        initial={{ opacity: 0, height: 0 }}
+                                        animate={{ opacity: 1, height: 'auto' }}
+                                        exit={{ opacity: 0, height: 0 }}
+                                        className="text-sm text-slate-700 dark:text-slate-300"
+                                    >
+                                        A player's turn has two move types: <span className="font-semibold">Forcing Move</span> or <span className="font-semibold">Majority Vote</span>.
+                                    </motion.p>
+                                )}
+                            </AnimatePresence>
                         </div>
                     </div>
-                    <div className="ml-2 flex-shrink-0">
-                        {isInfoExpanded ? <ChevronUpIcon className="h-5 w-5 text-slate-400" /> : <ChevronDownIcon className="h-5 w-5 text-slate-400" />}
-                    </div>
+                    <motion.div
+                        animate={{ rotate: isInfoExpanded ? 180 : 0 }}
+                        className="ml-2 flex-shrink-0"
+                    >
+                        <ChevronDownIcon className="h-5 w-5 text-slate-400" />
+                    </motion.div>
                 </div>
-            </div>
+            </motion.div>
 
-            <div>
-                <h3 className="font-semibold text-slate-600 mb-2">{`Found ${competitiveResults.results.length} Disjoint Pair(s)`}</h3>
-                <div className="max-h-32 overflow-y-auto bg-slate-50 p-2 rounded-md border border-slate-200 space-y-2">
+            <motion.div variants={itemVariants}>
+                <h3 className="font-semibold text-slate-600 dark:text-slate-400 mb-2">{`Found ${competitiveResults.results.length} Disjoint Pair(s)`}</h3>
+                <div className="max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2">
                     {competitiveResults.results.map((pair, i) => (
-                        <button
+                        <motion.button
                             key={i}
+                            initial={{ opacity: 0, x: -10 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ delay: i * 0.05 }}
                             onClick={() => onSelectCompetitivePair(i)}
+                            whileHover={{ scale: 1.01 }}
+                            whileTap={{ scale: 0.99 }}
                             className={`w-full text-left text-sm font-mono p-2 rounded-md transition-all duration-150 ${i === selectedCompetitivePairIndex
-                                ? 'bg-red-100 ring-2 ring-red-500 shadow-md'
-                                : 'bg-white hover:bg-slate-100 shadow-sm'
+                                ? 'bg-red-100 dark:bg-red-900/30 ring-2 ring-red-500 shadow-md'
+                                : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-sm'
                                 }`}
                             aria-current={i === selectedCompetitivePairIndex}
                         >
-                            <span className="font-semibold text-blue-600">{`{ ${pair.setBlue.join(', ')} }`}</span>
-                            <span className="font-bold text-slate-600 mx-1"> vs </span>
-                            <span className="font-semibold text-red-600">{`{ ${pair.setRed.join(', ')} }`}</span>
-                        </button>
+                            <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${pair.setBlue.join(', ')} }`}</span>
+                            <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
+                            <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${pair.setRed.join(', ')} }`}</span>
+                        </motion.button>
                     ))}
                 </div>
-            </div>
+            </motion.div>
 
-            {totalSteps > 0 && (
-                <div className="pt-4 border-t border-slate-200">
-                    <h3 className="font-semibold text-slate-600 mb-3">Propagation Visualization</h3>
-                    <div className="flex items-center justify-between space-x-2">
-                        <div className="flex items-center space-x-2">
-                            <button onClick={onResetCompetition} className="p-2 rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300 transition disabled:opacity-50" aria-label="Reset Animation" disabled={!competitiveAnimationState || competitiveAnimationState.currentStep === 0}><RewindIcon className="h-5 w-5" /></button>
-                            <button onClick={handlePlayPause} className="p-3 rounded-full bg-red-600 text-white hover:bg-red-700 transition" aria-label={competitiveAnimationState?.isPlaying ? "Pause" : "Play"}>{competitiveAnimationState?.isPlaying ? <PauseIcon className="h-6 w-6" /> : <PlayIcon className="h-6 w-6" />}</button>
+            <AnimatePresence>
+                {totalSteps > 0 && (
+                    <motion.div
+                        variants={itemVariants}
+                        initial="hidden"
+                        animate="visible"
+                        exit={{ opacity: 0, y: -10 }}
+                        className="pt-4 border-t border-slate-200 dark:border-slate-700"
+                    >
+                        <h3 className="font-semibold text-slate-600 dark:text-slate-400 mb-3">Propagation Visualization</h3>
+                        <div className="flex items-center justify-between space-x-2">
+                            <div className="flex items-center space-x-2">
+                                <motion.button
+                                    whileHover={{ scale: 1.1 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={onResetCompetition}
+                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    aria-label="Reset Animation"
+                                    disabled={!competitiveAnimationState || competitiveAnimationState.currentStep === 0}
+                                >
+                                    <RewindIcon className="h-5 w-5" />
+                                </motion.button>
+                                <motion.button
+                                    whileHover={{ scale: 1.1 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={handlePlayPause}
+                                    className="p-3 rounded-full bg-red-600 text-white hover:bg-red-700 transition shadow-lg"
+                                    aria-label={competitiveAnimationState?.isPlaying ? "Pause" : "Play"}
+                                >
+                                    {competitiveAnimationState?.isPlaying ? <PauseIcon className="h-6 w-6" /> : <PlayIcon className="h-6 w-6" />}
+                                </motion.button>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                                <motion.button
+                                    whileHover={{ scale: 1.1 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={handlePreviousStep}
+                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    aria-label="Previous Step"
+                                    disabled={!competitiveAnimationState || competitiveAnimationState.currentStep === 0}
+                                >
+                                    <ChevronLeftIcon className="h-5 w-5" />
+                                </motion.button>
+                                <div className="text-center w-16">
+                                    <p className="text-sm text-slate-500 dark:text-slate-400">Step</p>
+                                    <motion.p
+                                        key={competitiveAnimationState?.currentStep ?? 0}
+                                        initial={{ y: -5, opacity: 0 }}
+                                        animate={{ y: 0, opacity: 1 }}
+                                        className="text-xl font-bold text-slate-800 dark:text-slate-200"
+                                    >
+                                        {competitiveAnimationState?.currentStep ?? 0} / {totalSteps}
+                                    </motion.p>
+                                </div>
+                                <motion.button
+                                    whileHover={{ scale: 1.1 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={handleNextStep}
+                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    aria-label="Next Step"
+                                    disabled={!!competitiveAnimationState && competitiveAnimationState.currentStep >= totalSteps}
+                                >
+                                    <ChevronRightIcon className="h-5 w-5" />
+                                </motion.button>
+                            </div>
                         </div>
-                        <div className="flex items-center space-x-2">
-                            <button onClick={handlePreviousStep} className="p-2 rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300 transition disabled:opacity-50" aria-label="Previous Step" disabled={!competitiveAnimationState || competitiveAnimationState.currentStep === 0}><ChevronLeftIcon className="h-5 w-5" /></button>
-                            <div className="text-center w-16"><p className="text-sm text-slate-500">Step</p><p className="text-xl font-bold text-slate-800">{competitiveAnimationState?.currentStep ?? 0} / {totalSteps}</p></div>
-                            <button onClick={handleNextStep} className="p-2 rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300 transition disabled:opacity-50" aria-label="Next Step" disabled={!!competitiveAnimationState && competitiveAnimationState.currentStep >= totalSteps}><ChevronRightIcon className="h-5 w-5" /></button>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+        </motion.div>
     );
 };
 
@@ -224,51 +355,158 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
 
     if (!results || !selectedResult) {
         return (
-            <div className="bg-white p-6 rounded-2xl shadow-lg space-y-5">
-                <h2 className="text-lg font-semibold text-slate-700">Analysis Results</h2>
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-lg space-y-5"
+            >
+                <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Analysis Results</h2>
                 <p className="text-slate-500">No valid set found for this configuration.</p>
-            </div>
+            </motion.div>
         )
     }
 
     const { set: selectedSet, propagationTime } = selectedResult;
 
     return (
-        <div className="space-y-5">
-            <h2 className="text-lg font-semibold text-slate-700">Analysis Results</h2>
-            <div className="grid grid-cols-2 gap-4 text-center">
-                <div className="bg-slate-100 p-4 rounded-lg"><p className="text-sm font-medium text-slate-500">{currentTitles.size}</p><p className="text-3xl font-bold text-red-600">{selectedSet.length}</p></div>
-                <div className="bg-slate-100 p-4 rounded-lg"><p className="text-sm font-medium text-slate-500">{currentTitles.time}</p><p className="text-3xl font-bold text-red-600">{propagationTime}</p></div>
-            </div>
-            <div className="bg-red-50 border-l-4 border-red-400 p-4 rounded-md"><div className="flex"><div className="flex-shrink-0"><InfoIcon className="h-5 w-5 text-red-400" /></div><div className="ml-3"><p className="text-sm text-red-700">{currentTitles.info}</p></div></div></div>
-            <div>
-                <h3 className="font-semibold text-slate-600 mb-2">{currentTitles.sets(results.results.length)}</h3>
-                <div className="max-h-32 overflow-y-auto bg-slate-50 p-2 rounded-md border border-slate-200 space-y-2">
+        <motion.div
+            variants={containerVariants}
+            initial="hidden"
+            animate="visible"
+            className="space-y-5"
+        >
+            <motion.h2 variants={itemVariants} className="text-lg font-semibold text-slate-700 dark:text-slate-300">Analysis Results</motion.h2>
+            
+            <motion.div variants={itemVariants} className="grid grid-cols-2 gap-4 text-center">
+                <motion.div
+                    variants={statsVariants}
+                    className="bg-slate-100 dark:bg-slate-700 p-4 rounded-lg"
+                >
+                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{currentTitles.size}</p>
+                    <motion.p
+                        key={selectedSet.length}
+                        initial={{ scale: 1.2, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="text-3xl font-bold text-red-600"
+                    >
+                        {selectedSet.length}
+                    </motion.p>
+                </motion.div>
+                <motion.div
+                    variants={statsVariants}
+                    className="bg-slate-100 dark:bg-slate-700 p-4 rounded-lg"
+                >
+                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{currentTitles.time}</p>
+                    <motion.p
+                        key={propagationTime}
+                        initial={{ scale: 1.2, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="text-3xl font-bold text-red-600"
+                    >
+                        {propagationTime}
+                    </motion.p>
+                </motion.div>
+            </motion.div>
+            
+            <motion.div variants={itemVariants} className="bg-red-50 dark:bg-red-900/20 border-l-4 border-red-400 p-4 rounded-md">
+                <div className="flex">
+                    <div className="flex-shrink-0"><InfoIcon className="h-5 w-5 text-red-400" /></div>
+                    <div className="ml-3"><p className="text-sm text-red-700 dark:text-red-300">{currentTitles.info}</p></div>
+                </div>
+            </motion.div>
+            
+            <motion.div variants={itemVariants}>
+                <h3 className="font-semibold text-slate-600 dark:text-slate-400 mb-2">{currentTitles.sets(results.results.length)}</h3>
+                <div className="max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2">
                     {results.results.map((r, i) => (
-                        <button key={i} onClick={() => onSelectSet!(i)} className={`w-full text-left text-sm text-slate-800 font-mono p-2 rounded-md transition-all duration-150 ${i === selectedSetIndex ? 'bg-red-100 ring-2 ring-red-500 shadow-md' : 'bg-white hover:bg-slate-100 shadow-sm'}`} aria-current={i === selectedSetIndex}>
+                        <motion.button
+                            key={i}
+                            initial={{ opacity: 0, x: -10 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ delay: i * 0.05 }}
+                            onClick={() => onSelectSet!(i)}
+                            whileHover={{ scale: 1.01 }}
+                            whileTap={{ scale: 0.99 }}
+                            className={`w-full text-left text-sm text-slate-800 dark:text-slate-200 font-mono p-2 rounded-md transition-all duration-150 ${i === selectedSetIndex ? 'bg-red-100 dark:bg-red-900/30 ring-2 ring-red-500 shadow-md' : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-sm'}`}
+                            aria-current={i === selectedSetIndex}
+                        >
                             <span className="font-semibold">{`{ ${r.set.join(', ')} }`}</span>
                             {analysisMode === 'minimumSet' && <span className="text-xs text-slate-500 ml-2 font-sans">(Time: {r.propagationTime})</span>}
-                        </button>
+                        </motion.button>
                     ))}
                 </div>
-            </div>
-            {propagationTime > 0 && (
-                <div className="pt-4 border-t border-slate-200">
-                    <h3 className="font-semibold text-slate-600 mb-3">Propagation Visualization</h3>
-                    <div className="flex items-center justify-between space-x-2">
-                        <div className="flex items-center space-x-2">
-                            <button onClick={handleReset} className="p-2 rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300 transition disabled:opacity-50" aria-label="Reset Animation" disabled={!animationState || animationState.currentStep === 0}><RewindIcon className="h-5 w-5" /></button>
-                            <button onClick={handlePlayPause} className="p-3 rounded-full bg-red-600 text-white hover:bg-red-700 transition" aria-label={animationState?.isPlaying ? "Pause" : "Play"}>{animationState?.isPlaying ? <PauseIcon className="h-6 w-6" /> : <PlayIcon className="h-6 w-6" />}</button>
+            </motion.div>
+            
+            <AnimatePresence>
+                {propagationTime > 0 && (
+                    <motion.div
+                        variants={itemVariants}
+                        initial="hidden"
+                        animate="visible"
+                        exit={{ opacity: 0, y: -10 }}
+                        className="pt-4 border-t border-slate-200 dark:border-slate-700"
+                    >
+                        <h3 className="font-semibold text-slate-600 dark:text-slate-400 mb-3">Propagation Visualization</h3>
+                        <div className="flex items-center justify-between space-x-2">
+                            <div className="flex items-center space-x-2">
+                                <motion.button
+                                    whileHover={{ scale: 1.1 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={handleReset}
+                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    aria-label="Reset Animation"
+                                    disabled={!animationState || animationState.currentStep === 0}
+                                >
+                                    <RewindIcon className="h-5 w-5" />
+                                </motion.button>
+                                <motion.button
+                                    whileHover={{ scale: 1.1 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={handlePlayPause}
+                                    className="p-3 rounded-full bg-red-600 text-white hover:bg-red-700 transition shadow-lg"
+                                    aria-label={animationState?.isPlaying ? "Pause" : "Play"}
+                                >
+                                    {animationState?.isPlaying ? <PauseIcon className="h-6 w-6" /> : <PlayIcon className="h-6 w-6" />}
+                                </motion.button>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                                <motion.button
+                                    whileHover={{ scale: 1.1 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={handlePreviousStep}
+                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    aria-label="Previous Step"
+                                    disabled={!animationState || animationState.currentStep === 0}
+                                >
+                                    <ChevronLeftIcon className="h-5 w-5" />
+                                </motion.button>
+                                <div className="text-center w-16">
+                                    <p className="text-sm text-slate-500 dark:text-slate-400">Step</p>
+                                    <motion.p
+                                        key={animationState?.currentStep ?? 0}
+                                        initial={{ y: -5, opacity: 0 }}
+                                        animate={{ y: 0, opacity: 1 }}
+                                        className="text-xl font-bold text-slate-800 dark:text-slate-200"
+                                    >
+                                        {animationState?.currentStep ?? 0} / {propagationTime}
+                                    </motion.p>
+                                </div>
+                                <motion.button
+                                    whileHover={{ scale: 1.1 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={handleNextStep}
+                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    aria-label="Next Step"
+                                    disabled={!!animationState && animationState.currentStep >= propagationTime}
+                                >
+                                    <ChevronRightIcon className="h-5 w-5" />
+                                </motion.button>
+                            </div>
                         </div>
-                        <div className="flex items-center space-x-2">
-                            <button onClick={handlePreviousStep} className="p-2 rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300 transition disabled:opacity-50" aria-label="Previous Step" disabled={!animationState || animationState.currentStep === 0}><ChevronLeftIcon className="h-5 w-5" /></button>
-                            <div className="text-center w-16"><p className="text-sm text-slate-500">Step</p><p className="text-xl font-bold text-slate-800">{animationState?.currentStep ?? 0} / {propagationTime}</p></div>
-                            <button onClick={handleNextStep} className="p-2 rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300 transition disabled:opacity-50" aria-label="Next Step" disabled={!!animationState && animationState.currentStep >= propagationTime}><ChevronRightIcon className="h-5 w-5" /></button>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+        </motion.div>
     );
 };
 

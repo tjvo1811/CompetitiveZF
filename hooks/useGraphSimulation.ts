@@ -61,11 +61,12 @@ export function useGraphSimulation(
         const nodeGroup = container.append("g");
 
         const simulation = d3.forceSimulation<SimulationNode, SimulationLink>()
-            .force("link", d3.forceLink<SimulationNode, SimulationLink>().id(d => d.id).distance(80))
-            .force("charge", d3.forceManyBody().strength(-200))
+            .force("link", d3.forceLink<SimulationNode, SimulationLink>().id(d => d.id).distance(120))
+            .force("charge", d3.forceManyBody().strength(-400))
             .force("center", d3.forceCenter(0, 0))
-            .force("x", d3.forceX().strength(0.1))
-            .force("y", d3.forceY().strength(0.1));
+            .force("collision", d3.forceCollide().radius(40))
+            .force("x", d3.forceX().strength(0.05))
+            .force("y", d3.forceY().strength(0.05));
 
         simulationRef.current = simulation;
 
@@ -137,7 +138,13 @@ export function useGraphSimulation(
 
         // Preserve positions of existing nodes to prevent them from jumping
         const oldNodes = new Map(nodeGroup.selectAll<SVGGElement, SimulationNode>("g").data().map((d) => [d.id, d]));
-        const nodes: SimulationNode[] = graph.nodes.map(node => {
+        
+        // Count how many new nodes we're adding for circular spread
+        let newNodeIndex = 0;
+        const totalNewNodes = graph.nodes.filter(n => !oldNodes.has(n.id) && !lastClickPosition.current).length;
+        const spreadRadius = Math.max(100, totalNewNodes * 25); // Radius based on node count
+        
+        const nodes: SimulationNode[] = graph.nodes.map((node, index) => {
             const oldNode = oldNodes.get(node.id);
             if (oldNode) {
                 return Object.assign({}, oldNode, node);
@@ -154,7 +161,12 @@ export function useGraphSimulation(
                     fy: position.y,
                 };
             }
-            return node; // Fallback for nodes added non-visually
+            // Spread new nodes in a circle for better initial layout
+            const angle = (2 * Math.PI * newNodeIndex) / Math.max(totalNewNodes, 1);
+            const x = spreadRadius * Math.cos(angle);
+            const y = spreadRadius * Math.sin(angle);
+            newNodeIndex++;
+            return { ...node, x, y };
         });
 
         const edges: SimulationLink[] = graph.edges.map(e => ({ source: e.source, target: e.target }));
@@ -185,7 +197,10 @@ export function useGraphSimulation(
 
         selectionsRef.current.nodeElements = nodeElements;
         selectionsRef.current.linkElements = linkElements;
-        simulation.alpha(0.3).restart();
+        
+        // Use higher alpha for new graphs to give simulation more time to spread out
+        const hasNewNodes = totalNewNodes > 0;
+        simulation.alpha(hasNewNodes ? 1 : 0.3).restart();
     }, [graph]);
 
     return { simulationRef, selectionsRef, lastClickPosition };
