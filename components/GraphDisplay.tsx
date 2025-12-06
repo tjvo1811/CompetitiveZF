@@ -201,7 +201,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     }, [inputMode, selectionsRef, handleDeleteNode, handleStartEdgeFromNode, handleSelectNode, handleDeleteEdge]);
 
     return (
-        <div className={isExpanded ? "fixed inset-0 bg-slate-50 z-50" : "w-full h-full absolute inset-0 bg-slate-50 overflow-hidden"}>
+        <div className={isExpanded ? "fixed inset-0 bg-slate-50 dark:bg-slate-900 z-50" : "w-full h-full absolute inset-0 bg-slate-50 dark:bg-slate-900 overflow-hidden"}>
             <svg ref={svgRef}></svg>
             <div
                 ref={tooltipRef}
@@ -210,26 +210,26 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             <div className="absolute top-2 right-2 flex flex-col space-y-2">
                 <button
                     onClick={() => setIsExpanded(!isExpanded)}
-                    className="p-2 bg-white/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white transition"
+                    className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
                     aria-label={isExpanded ? 'Collapse View' : 'Expand View'}
                 >
-                    {isExpanded ? <MinimizeIcon className="h-5 w-5 text-slate-700" /> : <MaximizeIcon className="h-5 w-5 text-slate-700" />}
+                    {isExpanded ? <MinimizeIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" /> : <MaximizeIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />}
                 </button>
             </div>
             <div className="absolute bottom-4 right-4 flex flex-col space-y-2">
                 <button
                     onClick={handleZoomIn}
-                    className="p-2 bg-white/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white transition"
+                    className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
                     aria-label="Zoom In"
                 >
-                    <PlusIcon className="h-5 w-5 text-slate-700" />
+                    <PlusIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
                 </button>
                 <button
                     onClick={handleZoomOut}
-                    className="p-2 bg-white/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white transition"
+                    className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
                     aria-label="Zoom Out"
                 >
-                    <MinusIcon className="h-5 w-5 text-slate-700" />
+                    <MinusIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
                 </button>
             </div>
 

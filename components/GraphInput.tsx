@@ -159,18 +159,18 @@ const GraphInput: React.FC<GraphInputProps> = ({
         }
     };
 
-    const activeTabClasses = "bg-white border-slate-200 text-st-red-600";
-    const inactiveTabClasses = "bg-slate-50 border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700";
+    const activeTabClasses = "bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-st-red-600 dark:text-st-red-400";
+    const inactiveTabClasses = "bg-slate-50 dark:bg-slate-800 border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200";
 
     const activeToolClasses = "bg-st-red-600 text-white";
-    const inactiveToolClasses = "bg-white text-slate-600 hover:bg-slate-200";
+    const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
 
     return (
         <div className="space-y-6">
-            <h2 className="text-lg font-semibold mb-4 text-slate-700">Define Graph</h2>
+            <h2 className="text-lg font-semibold mb-4 text-slate-700 dark:text-slate-200">Define Graph</h2>
 
             <div className="mb-4">
-                <div className="grid grid-cols-3 border border-slate-200 rounded-lg p-1 space-x-1 bg-slate-100">
+                <div className="grid grid-cols-3 border border-slate-200 dark:border-slate-700 rounded-lg p-1 space-x-1 bg-slate-100 dark:bg-slate-800">
                     <button onClick={() => setInputMode('manual')} className={`p-2 rounded-md text-sm font-medium transition-colors ${inputMode === 'manual' ? activeTabClasses : inactiveTabClasses}`}>
                         Manual
                     </button>
@@ -185,11 +185,11 @@ const GraphInput: React.FC<GraphInputProps> = ({
 
             {inputMode === 'manual' && (
                 <div className="space-y-4">
-                    <p className="text-sm text-slate-500">Enter edges separated by commas (e.g., a-b, b-c).</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">Enter edges separated by commas (e.g., a-b, b-c).</p>
                     <textarea
                         value={text}
                         onChange={handleTextChange}
-                        className="w-full h-28 p-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-st-red-500 focus:border-st-red-500 transition bg-white text-slate-800"
+                        className="w-full h-28 p-2 border border-slate-300 dark:border-slate-600 rounded-md focus:ring-2 focus:ring-st-red-500 focus:border-st-red-500 transition bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100"
                         placeholder="a-b, b-c, c-d, a-d"
                     />
                 </div>
@@ -197,61 +197,61 @@ const GraphInput: React.FC<GraphInputProps> = ({
 
             {inputMode === 'visual' && (
                 <div className="space-y-4">
-                    <p className="text-sm text-slate-500">Use the tools below to build your graph on the canvas.</p>
-                    <div className="flex justify-between items-center bg-slate-100 p-2 rounded-lg">
-                        <div className="flex items-center space-x-1 border border-slate-200 rounded-md">
+                    <p className="text-sm text-slate-500 dark:text-slate-400">Use the tools below to build your graph on the canvas.</p>
+                    <div className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded-lg">
+                        <div className="flex items-center space-x-1 border border-slate-200 dark:border-slate-600 rounded-md">
                             <button onClick={() => setVisualEditorTool('select')} className={`p-2 transition-colors rounded-l-md ${visualEditorTool === 'select' ? activeToolClasses : inactiveToolClasses}`} aria-label="Select Tool" title="Select Tool"><MousePointerIcon className="h-5 w-5" /></button>
-                            <button onClick={() => setVisualEditorTool('addNode')} className={`p-2 transition-colors border-l border-slate-200 ${visualEditorTool === 'addNode' ? activeToolClasses : inactiveToolClasses}`} aria-label="Add Node Tool" title="Add Node"><PlusCircleIcon className="h-5 w-5" /></button>
-                            <button onClick={() => setVisualEditorTool('addEdge')} className={`p-2 transition-colors border-l border-slate-200 ${visualEditorTool === 'addEdge' ? activeToolClasses : inactiveToolClasses}`} aria-label="Add Edge Tool" title="Add Edge"><Share2Icon className="h-5 w-5" /></button>
-                            <button onClick={() => setVisualEditorTool('remove')} className={`p-2 transition-colors border-l border-slate-200 rounded-r-md ${visualEditorTool === 'remove' ? activeToolClasses : inactiveToolClasses}`} aria-label="Remove Tool" title="Remove Node/Edge"><Trash2Icon className="h-5 w-5" /></button>
+                            <button onClick={() => setVisualEditorTool('addNode')} className={`p-2 transition-colors border-l border-slate-200 dark:border-slate-600 ${visualEditorTool === 'addNode' ? activeToolClasses : inactiveToolClasses}`} aria-label="Add Node Tool" title="Add Node"><PlusCircleIcon className="h-5 w-5" /></button>
+                            <button onClick={() => setVisualEditorTool('addEdge')} className={`p-2 transition-colors border-l border-slate-200 dark:border-slate-600 ${visualEditorTool === 'addEdge' ? activeToolClasses : inactiveToolClasses}`} aria-label="Add Edge Tool" title="Add Edge"><Share2Icon className="h-5 w-5" /></button>
+                            <button onClick={() => setVisualEditorTool('remove')} className={`p-2 transition-colors border-l border-slate-200 dark:border-slate-600 rounded-r-md ${visualEditorTool === 'remove' ? activeToolClasses : inactiveToolClasses}`} aria-label="Remove Tool" title="Remove Node/Edge"><Trash2Icon className="h-5 w-5" /></button>
                         </div>
-                        <button onClick={handleClearGraph} className="p-2 bg-white text-slate-600 hover:bg-st-red-500 hover:text-white border border-slate-200 rounded-md transition-colors" aria-label="Clear Graph" title="Remove Whole Graph"><Trash2Icon className="h-5 w-5" /></button>
+                        <button onClick={handleClearGraph} className="p-2 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-st-red-500 hover:text-white border border-slate-200 dark:border-slate-600 rounded-md transition-colors" aria-label="Clear Graph" title="Remove Whole Graph"><Trash2Icon className="h-5 w-5" /></button>
                     </div>
                 </div>
             )}
 
             {inputMode === 'image' && (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-500">Upload an image or PDF of a graph for Gemini to analyze.</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">Upload an image or PDF of a graph for Gemini to analyze.</p>
                     <div
-                        className="border-2 border-dashed border-slate-300 rounded-lg p-8 text-center cursor-pointer hover:border-st-red-500 transition-colors"
+                        className="border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-8 text-center cursor-pointer hover:border-st-red-500 transition-colors"
                         onClick={() => fileInputRef.current?.click()}
                     >
                         <UploadCloudIcon className="mx-auto h-12 w-12 text-slate-400" />
-                        <p className="mt-2 text-sm text-slate-600">
-                            <span className="font-semibold text-st-red-600">Click to upload</span> or drag and drop
+                        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                            <span className="font-semibold text-st-red-600 dark:text-st-red-400">Click to upload</span> or drag and drop
                         </p>
-                        <p className="text-xs text-slate-500 mt-1">PNG, JPG, GIF, PDF up to 10MB</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">PNG, JPG, GIF, PDF up to 10MB</p>
                     </div>
                     <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*,application/pdf" />
                 </div>
             )}
 
-            <div className="space-y-4 pt-4 mt-4 border-t border-slate-200">
-                <h3 className="text-base font-medium text-slate-700">Analysis Mode</h3>
+            <div className="space-y-4 pt-4 mt-4 border-t border-slate-200 dark:border-slate-700">
+                <h3 className="text-base font-medium text-slate-700 dark:text-slate-200">Analysis Mode</h3>
                 <div className="space-y-2">
                     <div>
-                        <button onClick={() => setAnalysisMode('efficient')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'efficient' ? 'bg-st-red-50 border-st-red-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
-                            <span className={`font-semibold ${analysisMode === 'efficient' ? 'text-st-red-700' : 'text-slate-800'}`}>Efficient Set</span>
-                            <p className={`text-sm ${analysisMode === 'efficient' ? 'text-st-red-600' : 'text-slate-500'}`}>Smallest size & fastest time.</p>
+                        <button onClick={() => setAnalysisMode('efficient')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'efficient' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
+                            <span className={`font-semibold ${analysisMode === 'efficient' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Efficient Set</span>
+                            <p className={`text-sm ${analysisMode === 'efficient' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Smallest size & fastest time.</p>
                         </button>
                     </div>
                     <div>
-                        <button onClick={() => setAnalysisMode('minimumSet')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'minimumSet' ? 'bg-st-red-50 border-st-red-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
-                            <span className={`font-semibold ${analysisMode === 'minimumSet' ? 'text-st-red-700' : 'text-slate-800'}`}>Minimum Set</span>
-                            <p className={`text-sm ${analysisMode === 'minimumSet' ? 'text-st-red-600' : 'text-slate-500'}`}>Smallest size (Zero Forcing Number).</p>
+                        <button onClick={() => setAnalysisMode('minimumSet')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'minimumSet' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
+                            <span className={`font-semibold ${analysisMode === 'minimumSet' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Minimum Set</span>
+                            <p className={`text-sm ${analysisMode === 'minimumSet' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Smallest size (Zero Forcing Number).</p>
                         </button>
                     </div>
                     <div>
-                        <button onClick={() => setAnalysisMode('minimumTime')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'minimumTime' ? 'bg-st-red-50 border-st-red-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
-                            <span className={`font-semibold ${analysisMode === 'minimumTime' ? 'text-st-red-700' : 'text-slate-800'}`}>Minimum Propagation Time</span>
-                            <p className={`text-sm ${analysisMode === 'minimumTime' ? 'text-st-red-600' : 'text-slate-500'}`}>Fastest time, regardless of size.</p>
+                        <button onClick={() => setAnalysisMode('minimumTime')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'minimumTime' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
+                            <span className={`font-semibold ${analysisMode === 'minimumTime' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Minimum Propagation Time</span>
+                            <p className={`text-sm ${analysisMode === 'minimumTime' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Fastest time, regardless of size.</p>
                         </button>
                     </div>
                     <div>
-                        <button onClick={() => setAnalysisMode('competitive')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'competitive' ? 'bg-st-red-50 border-st-red-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
-                            <span className={`font-semibold ${analysisMode === 'competitive' ? 'text-st-red-700' : 'text-slate-800'}`}>Competitive Propagation</span>
-                            <p className={`text-sm ${analysisMode === 'competitive' ? 'text-st-red-600' : 'text-slate-500'}`}>Two disjoint efficient sets compete.</p>
+                        <button onClick={() => setAnalysisMode('competitive')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'competitive' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
+                            <span className={`font-semibold ${analysisMode === 'competitive' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Competitive Propagation</span>
+                            <p className={`text-sm ${analysisMode === 'competitive' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Two disjoint efficient sets compete.</p>
                         </button>
                     </div>
                 </div>

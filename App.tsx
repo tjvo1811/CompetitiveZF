@@ -1,7 +1,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { GoogleGenAI } from "@google/genai";
-import { Moon, Sun, Maximize2, PanelLeftClose, PanelLeft } from 'lucide-react';
+import { Moon, Sun, PanelLeftClose, PanelLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState } from './types';
 import { getGraphFromImage } from './services/geminiService';
@@ -66,7 +66,6 @@ const App: React.FC = () => {
     const [animationState, setAnimationState] = useState<{ isPlaying: boolean; currentStep: number; history: string[][] } | null>(null);
     const [competitiveAnimationState, setCompetitiveAnimationState] = useState<{ isPlaying: boolean; currentStep: number } | null>(null);
     const [sidebarTab, setSidebarTab] = useState<'input' | 'results'>('input');
-    const [isFullscreen, setIsFullscreen] = useState(false);
 
     const ai = useMemo(() => process.env.API_KEY ? new GoogleGenAI({ apiKey: process.env.API_KEY }) : null, []);
     const workerRef = React.useRef<Worker | null>(null);
@@ -107,15 +106,9 @@ const App: React.FC = () => {
                 enabled: canRedo,
             },
             {
-                key: 'f',
-                description: 'Toggle fullscreen',
-                action: () => setIsFullscreen(!isFullscreen),
-            },
-            {
                 key: 'Escape',
                 description: 'Cancel action',
                 action: () => {
-                    if (isFullscreen) setIsFullscreen(false);
                     if (animationState?.isPlaying) {
                         setAnimationState({ ...animationState, isPlaying: false });
                     }
@@ -276,7 +269,7 @@ const App: React.FC = () => {
     });
 
     return (
-        <div className={`min-h-screen flex flex-col ${isFullscreen ? 'fixed inset-0 z-50' : ''}`}>
+        <div className="min-h-screen flex flex-col">
             {/* Header */}
             <header className="bg-st-red-700 shadow-md sticky top-0 z-10">
                 <div className="w-full px-4 sm:px-6 lg:px-8">
@@ -301,13 +294,6 @@ const App: React.FC = () => {
                                 aria-label="Toggle theme"
                             >
                                 {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-                            </button>
-                            <button
-                                onClick={() => setIsFullscreen(!isFullscreen)}
-                                className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
-                                aria-label="Toggle fullscreen"
-                            >
-                                <Maximize2 className="h-5 w-5" />
                             </button>
                             <a
                                 href="https://github.com/tjvo1811/zero-forcing-set-analyzer-ver.-2"
@@ -344,7 +330,7 @@ const App: React.FC = () => {
                                         <button
                                             onClick={() => setSidebarTab('input')}
                                             className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors relative ${sidebarTab === 'input'
-                                                ? 'bg-white dark:bg-slate-800 text-st-red-700'
+                                                ? 'bg-white dark:bg-slate-800 text-st-red-700 dark:text-st-red-400'
                                                 : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                                 }`}
                                         >
@@ -352,7 +338,7 @@ const App: React.FC = () => {
                                             {sidebarTab === 'input' && (
                                                 <motion.div
                                                     layoutId="activeTab"
-                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700"
+                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700 dark:bg-st-red-400"
                                                     transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                                                 />
                                             )}
@@ -361,7 +347,7 @@ const App: React.FC = () => {
                                             onClick={() => setSidebarTab('results')}
                                             disabled={!results && !competitiveResults}
                                             className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors relative ${sidebarTab === 'results'
-                                                ? 'bg-white dark:bg-slate-800 text-st-red-700'
+                                                ? 'bg-white dark:bg-slate-800 text-st-red-700 dark:text-st-red-400'
                                                 : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed'
                                                 }`}
                                         >
@@ -369,7 +355,7 @@ const App: React.FC = () => {
                                             {sidebarTab === 'results' && (
                                                 <motion.div
                                                     layoutId="activeTab"
-                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700"
+                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700 dark:bg-st-red-400"
                                                     transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                                                 />
                                             )}
