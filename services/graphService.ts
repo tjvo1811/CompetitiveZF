@@ -168,102 +168,63 @@ function findEfficientSets(graph: Graph): string[][] {
 
 // Helper function for a single turn in the competitive simulation
 function takeTurn(playerColor: NodeColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): { nextState: GameState, reason: string } | null {
-    // Phase 1: Find classic zero-forcing moves on uncolored nodes
-    const forcingMoves = new Map<string, NodeColor>();
-    const forcingReasons = new Map<string, string>();
-
-    const potentialForcers = [...currentGameState.entries()]
-        .filter(([, color]) => color === playerColor)
-        .map(([nodeId]) => nodeId);
-
-    for (const forcerId of potentialForcers) {
-        const neighbors = neighborsCache.get(forcerId)!;
-
-        // A classic force requires all colored neighbors to be the player's color.
-        const coloredNeighbors = [...neighbors].filter(n => currentGameState.has(n));
-        const hasOpponentNeighbor = coloredNeighbors.some(n => currentGameState.get(n) !== playerColor);
-        if (hasOpponentNeighbor) {
-            continue; // This node cannot perform a classic force.
-        }
-
-        const uncoloredNeighbors = [...neighbors].filter(n => !currentGameState.has(n));
-        if (uncoloredNeighbors.length === 1) {
-            const targetId = uncoloredNeighbors[0];
-            if (!forcingMoves.has(targetId)) {
-                forcingMoves.set(targetId, playerColor);
-                forcingReasons.set(targetId, `Force by ${forcerId}`);
-            }
+    // Step 1: Find all potential zero-forcing targets
+    // A forcer can force if it has exactly ONE non-same-color neighbor
+    // Target can be uncolored or opponent-colored
+    
+    const candidates: Array<{forcer: string, target: string}> = [];
+    
+    for (const [nodeId, color] of currentGameState.entries()) {
+        if (color !== playerColor) continue;
+        
+        const neighbors = neighborsCache.get(nodeId)!;
+        const nonSameColorNeighbors = [...neighbors].filter(n => 
+            currentGameState.get(n) !== playerColor
+        );
+        
+        if (nonSameColorNeighbors.length === 1) {
+            candidates.push({ forcer: nodeId, target: nonSameColorNeighbors[0] });
         }
     }
-
-    // PRIORITY: If any forcing moves are available, execute one of them.
-    // Zero Forcing takes precedence over Majority Vote.
-    if (forcingMoves.size > 0) {
-        const sortedTargets = [...forcingMoves.keys()].sort();
-        const nodeToChange = sortedTargets[0];
-        const newColor = forcingMoves.get(nodeToChange)!;
-        const reason = forcingReasons.get(nodeToChange)!;
-
-        const nextGameState = new Map(currentGameState);
-        nextGameState.set(nodeToChange, newColor);
-        return { nextState: nextGameState, reason };
-    }
-
-    // Phase 2: Find majority vote moves
-    const majorityMoves = new Map<string, NodeColor>();
-    const majorityReasons = new Map<string, string>();
-
-    const allNodeIds = graph.nodes.map(n => n.id);
-    for (const targetId of allNodeIds) {
-        const targetColor = currentGameState.get(targetId);
-
-        if (targetColor === playerColor || forcingMoves.has(targetId)) {
-            continue;
-        }
-
-        const neighbors = neighborsCache.get(targetId)!;
-        let blueNeighbors = 0;
-        let redNeighbors = 0;
-        for (const neighborId of neighbors) {
+    
+    // Sort candidates by target ID for deterministic behavior
+    candidates.sort((a, b) => a.target.localeCompare(b.target));
+    
+    // Step 2: Try each candidate, majority vote gates success
+    for (const { forcer, target } of candidates) {
+        const targetNeighbors = neighborsCache.get(target)!;
+        let playerNeighbors = 0;
+        let opponentNeighbors = 0;
+        
+        for (const neighborId of targetNeighbors) {
             const neighborColor = currentGameState.get(neighborId);
-            if (neighborColor === 'blue') blueNeighbors++;
-            else if (neighborColor === 'red') redNeighbors++;
+            if (neighborColor === playerColor) playerNeighbors++;
+            else if (neighborColor !== undefined) opponentNeighbors++;
         }
+        
+        // Majority vote with tie-breaking rules
+        const targetCurrentColor = currentGameState.get(target); // undefined if uncolored
+        const isTie = playerNeighbors === opponentNeighbors;
 
-        let determinedColor: NodeColor | null = null;
+        // Success conditions:
+        // 1. Strict majority: playerNeighbors > opponentNeighbors
+        // 2. Tie on uncolored node: first come first serve (attacker wins)
+        const hasStrictMajority = playerNeighbors > opponentNeighbors;
+        const tieOnUncolored = isTie && targetCurrentColor === undefined;
 
-        if (targetColor === undefined) { // Case A: Target is uncolored
-            if (blueNeighbors > redNeighbors) {
-                determinedColor = 'blue';
-            } else if (redNeighbors > blueNeighbors) {
-                determinedColor = 'red';
-            }
-        } else { // Case B: Target is opponent's color
-            if (playerColor === 'blue' && blueNeighbors > redNeighbors) {
-                determinedColor = 'blue';
-            } else if (playerColor === 'red' && redNeighbors > blueNeighbors) {
-                determinedColor = 'red';
-            }
+        if (hasStrictMajority || tieOnUncolored) {
+            const nextGameState = new Map(currentGameState);
+            nextGameState.set(target, playerColor);
+            return { 
+                nextState: nextGameState, 
+                reason: `Force by ${forcer} (${playerNeighbors} vs ${opponentNeighbors}${isTie ? ', tie-Loss' : ''})` 
+            };
         }
-
-        if (determinedColor === playerColor && determinedColor !== targetColor) {
-            majorityMoves.set(targetId, determinedColor);
-            majorityReasons.set(targetId, `Majority Vote (${redNeighbors} vs ${blueNeighbors})`);
-        }
+        // Tie on opponent-colored node: defender wins (status quo preserved)
+        // Or opponent has majority: force blocked, try next candidate
     }
-
-    if (majorityMoves.size > 0) {
-        // Deterministic choice: sort targets by ID and pick the first
-        const sortedTargets = [...majorityMoves.keys()].sort();
-        const nodeToChange = sortedTargets[0];
-        const newColor = majorityMoves.get(nodeToChange)!;
-        const reason = majorityReasons.get(nodeToChange)!;
-
-        const nextGameState = new Map(currentGameState);
-        nextGameState.set(nodeToChange, newColor);
-        return { nextState: nextGameState, reason };
-    }
-
+    
+    // All candidates blocked or no candidates - turn skipped
     return null;
 }
 
@@ -282,46 +243,48 @@ function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRe
         neighborsCache.set(node.id, getNeighbors(graph, node.id));
     });
 
-    // Max pairs of turns to prevent infinite loops. A turn pair is (Red, Blue).
-    const maxTurnPairs = graph.nodes.length + 2;
+    // Sequential turn tracking: Red goes first (turn 1), Blue second (turn 2), etc.
+    let currentPlayer: NodeColor = 'red';
+    const maxTurns = (graph.nodes.length + 2) * 2; // Individual turns, not pairs
+    
+    // Track consecutive blocked turns for stalemate detection
+    let consecutiveBlockedTurns = 0;
 
-    for (let i = 0; i < maxTurnPairs; i++) {
-        let redMoved = false;
-        let blueMoved = false;
-
-        // --- RED'S TURN ---
-        const redResult = takeTurn('red', currentGameState, graph, neighborsCache);
-        if (redResult) {
-            currentGameState = redResult.nextState;
-            history.push(new Map(currentGameState));
-            redMoved = true;
+    for (let turn = 0; turn < maxTurns; turn++) {
+        const result = takeTurn(currentPlayer, currentGameState, graph, neighborsCache);
+        
+        if (result) {
+            currentGameState = result.nextState;
+            consecutiveBlockedTurns = 0; // Reset on successful force
+        } else {
+            consecutiveBlockedTurns++;
         }
-
-        // --- BLUE'S TURN ---
-        const blueResult = takeTurn('blue', currentGameState, graph, neighborsCache);
-        if (blueResult) {
-            currentGameState = blueResult.nextState;
-            history.push(new Map(currentGameState));
-            blueMoved = true;
-        }
-
-        // --- Check for termination conditions AFTER both turns ---
-        const isStalemate = !redMoved && !blueMoved;
+        
+        // Always push state (even if no change happened)
+        history.push(new Map(currentGameState));
+        
+        // Check termination: all nodes colored
         const isFull = !graph.nodes.some(node => !currentGameState.has(node.id));
-
-        if (isStalemate || isFull) {
-            // Fair Play Rule: Ensure Blue always gets a final turn if Red moved.
-            // The number of moves is the number of states after the initial state.
-            const totalMoves = history.length - 1;
-            const redMoves = Math.ceil(totalMoves / 2.0);
-            const blueMoves = Math.floor(totalMoves / 2.0);
-
-            if (redMoves > blueMoves) {
-                // Blue is one turn short, so add a "pass" state to balance the history.
+        
+        // Stalemate: both players blocked in consecutive turns (2 turns with no change)
+        const isStalemate = consecutiveBlockedTurns >= 2;
+        
+        if (isFull || isStalemate) {
+            // Fair Play Rule: Ensure Blue gets a final turn if Red had the last turn
+            // Turn count after initial: history.length - 1
+            // Odd turn count means Red had last turn (turns: R, B, R, B, R = 5 turns, Red last)
+            const turnCount = history.length - 1;
+            const redHadLastTurn = turnCount % 2 === 1;
+            
+            if (redHadLastTurn) {
+                // Add a pass state for Blue to balance
                 history.push(new Map(currentGameState));
             }
             break;
         }
+        
+        // Alternate player for next turn
+        currentPlayer = currentPlayer === 'red' ? 'blue' : 'red';
     }
 
     return history;
