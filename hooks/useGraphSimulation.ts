@@ -57,7 +57,7 @@ export function useGraphSimulation(
         svg.selectAll("*").remove();
 
         const container = svg.append("g");
-        const linkGroup = container.append("g").attr("stroke", "#94a3b8").attr("stroke-opacity", 0.6);
+        const linkGroup = container.append("g").attr("stroke", "#000000").attr("stroke-opacity", 0.6);
         const nodeGroup = container.append("g");
 
         const simulation = d3.forceSimulation<SimulationNode, SimulationLink>()
