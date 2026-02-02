@@ -35,6 +35,10 @@ function useDebounce<T>(value: T, delay: number): T {
     return debouncedValue;
 }
 
+// Constants for file validation
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const ALLOWED_FILE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'application/pdf'];
+
 const GraphInput: React.FC<GraphInputProps> = ({
     onGraphUpdate,
     onCalculate,
@@ -53,6 +57,11 @@ const GraphInput: React.FC<GraphInputProps> = ({
     const fileInputRef = useRef<HTMLInputElement>(null);
     const debouncedText = useDebounce(text, 300);
     const isUpdatingFromGraph = useRef(false);
+    
+    // Image upload states
+    const [isDragging, setIsDragging] = useState(false);
+    const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+    const [fileError, setFileError] = useState<string | null>(null);
 
     // Parse text into graph
     const parseTextToGraph = useCallback((input: string): Graph => {
@@ -144,11 +153,67 @@ const GraphInput: React.FC<GraphInputProps> = ({
         setText(e.target.value);
     };
 
+    // File validation function
+    const validateFile = (file: File): string | null => {
+        if (!ALLOWED_FILE_TYPES.includes(file.type)) {
+            return `Invalid file type "${file.type}". Please upload an image (PNG, JPG, GIF, WebP) or PDF.`;
+        }
+        if (file.size > MAX_FILE_SIZE) {
+            const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+            return `File size (${sizeMB}MB) exceeds the 10MB limit.`;
+        }
+        return null;
+    };
+
+    // Handle file processing (used by both click and drag-and-drop)
+    const handleFile = useCallback((file: File) => {
+        setFileError(null);
+        
+        const validationError = validateFile(file);
+        if (validationError) {
+            setFileError(validationError);
+            setSelectedFileName(null);
+            return;
+        }
+        
+        setSelectedFileName(file.name);
+        onImageAnalysis(file);
+        
+        // Reset file input to allow re-uploading the same file
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
+    }, [onImageAnalysis]);
+
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
-            onImageAnalysis(e.target.files[0]);
+            handleFile(e.target.files[0]);
         }
     };
+
+    // Drag and drop handlers
+    const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(true);
+    }, []);
+
+    const handleDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(false);
+    }, []);
+
+    const handleDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(false);
+        
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+            handleFile(files[0]);
+        }
+    }, [handleFile]);
 
     const handleAnalyze = () => {
         if (inputMode === 'manual') {
@@ -214,15 +279,58 @@ const GraphInput: React.FC<GraphInputProps> = ({
                 <div className="space-y-3">
                     <p className="text-sm text-slate-500 dark:text-slate-400">Upload an image or PDF of a graph for Gemini to analyze.</p>
                     <div
-                        className="border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-8 text-center cursor-pointer hover:border-st-red-500 transition-colors"
-                        onClick={() => fileInputRef.current?.click()}
+                        className={`border-2 border-dashed rounded-lg p-8 text-center transition-all duration-200 ${
+                            isCalculating 
+                                ? 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 cursor-wait' 
+                                : isDragging 
+                                    ? 'border-st-red-500 bg-st-red-50 dark:bg-st-red-900/20 scale-[1.02]' 
+                                    : 'border-slate-300 dark:border-slate-600 cursor-pointer hover:border-st-red-500 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                        onClick={() => !isCalculating && fileInputRef.current?.click()}
+                        onDragOver={handleDragOver}
+                        onDragLeave={handleDragLeave}
+                        onDrop={handleDrop}
                     >
-                        <UploadCloudIcon className="mx-auto h-12 w-12 text-slate-400" />
-                        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                            <span className="font-semibold text-st-red-600 dark:text-st-red-400">Click to upload</span> or drag and drop
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">PNG, JPG, GIF, PDF up to 10MB</p>
+                        {isCalculating ? (
+                            <>
+                                <svg className="animate-spin mx-auto h-12 w-12 text-st-red-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                <p className="mt-2 text-sm font-medium text-st-red-600 dark:text-st-red-400">
+                                    Analyzing image with Gemini...
+                                </p>
+                                {selectedFileName && (
+                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{selectedFileName}</p>
+                                )}
+                            </>
+                        ) : isDragging ? (
+                            <>
+                                <UploadCloudIcon className="mx-auto h-12 w-12 text-st-red-500" />
+                                <p className="mt-2 text-sm font-semibold text-st-red-600 dark:text-st-red-400">
+                                    Drop your file here
+                                </p>
+                            </>
+                        ) : (
+                            <>
+                                <UploadCloudIcon className="mx-auto h-12 w-12 text-slate-400" />
+                                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                                    <span className="font-semibold text-st-red-600 dark:text-st-red-400">Click to upload</span> or drag and drop
+                                </p>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">PNG, JPG, GIF, WebP, PDF up to 10MB</p>
+                                {selectedFileName && !fileError && (
+                                    <p className="text-xs text-green-600 dark:text-green-400 mt-2 font-medium">
+                                        Last uploaded: {selectedFileName}
+                                    </p>
+                                )}
+                            </>
+                        )}
                     </div>
+                    {fileError && (
+                        <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg p-3">
+                            <p className="text-sm text-red-600 dark:text-red-400">{fileError}</p>
+                        </div>
+                    )}
                     <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*,application/pdf" />
                 </div>
             )}

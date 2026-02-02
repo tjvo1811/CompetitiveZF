@@ -189,20 +189,36 @@ const App: React.FC = () => {
 
     const handleImageAnalysis = useCallback(async (file: File) => {
         if (!ai) {
-            setError("Gemini API key is not configured.");
+            setError("Gemini API key is not configured. Please add your API key to the environment variables.");
             setCalculationState('error');
             return;
         }
+        
         setCalculationState('calculating');
         resetAllResults();
+        setError(null);
+        
         try {
             const newGraph = await getGraphFromImage(ai, file);
+            
+            // Validate that we got a meaningful graph
+            if (!newGraph.nodes || newGraph.nodes.length === 0) {
+                setError("No graph could be detected in the image. Please ensure the image clearly shows vertices and edges.");
+                setCalculationState('error');
+                return;
+            }
+            
             handleGraphUpdate(newGraph);
-        } catch (e: any) {
-            setError(e.message || "Failed to analyze image with Gemini.");
-            setCalculationState('error');
-        } finally {
             setCalculationState('idle');
+        } catch (e: any) {
+            // Use the error message directly - it should already be specific from geminiService
+            let errorMessage = e?.message || "Failed to analyze image. Please check the browser console for more details.";
+            
+            // Log the full error for debugging
+            console.error("Image analysis error:", e);
+            
+            setError(errorMessage);
+            setCalculationState('error');
         }
     }, [ai, handleGraphUpdate, resetAllResults]);
 

@@ -6,6 +6,8 @@ export interface Node {
     y?: number; // Persisted position Y
     fx?: number; // Fixed position X (for D3)
     fy?: number; // Fixed position Y (for D3)
+    originalX?: number; // Original X position from image (for positioning forces)
+    originalY?: number; // Original Y position from image (for positioning forces)
 }
 
 export interface Edge {
