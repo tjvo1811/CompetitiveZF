@@ -10,6 +10,7 @@ import GraphDisplay from './components/GraphDisplay';
 import ResultsDisplay from './components/ResultsDisplay';
 import CommandPalette, { useCommandPalette } from './components/CommandPalette';
 import { GithubIcon } from './components/IconComponents';
+import { GraphPresets } from './components/GraphPresets';
 import { useAppStore } from './stores/appStore';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -35,7 +36,6 @@ const App: React.FC = () => {
         sidebarCollapsed,
         toggleSidebar,
         animationSpeed,
-        autoSaveEnabled,
     } = useAppStore();
 
     // Graph state with undo/redo
@@ -471,7 +471,10 @@ const App: React.FC = () => {
                         className={`${sidebarCollapsed ? 'lg:col-span-12' : 'lg:col-span-9'} card p-4 flex flex-col min-h-[500px] lg:min-h-0`}
                     >
                         <div className="flex justify-between items-center mb-2">
-                            <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Graph Visualization</h2>
+                            <div className="flex items-center gap-3">
+                                <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Graph Visualization</h2>
+                                <GraphPresets onSelectGraph={handleGraphUpdate} />
+                            </div>
                             <div className="flex items-center space-x-2 text-xs text-slate-500 dark:text-slate-400">
                                 {canUndo && (
                                     <button onClick={undo} className="btn-icon" title="Undo (Ctrl+Z)">
