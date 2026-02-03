@@ -67,7 +67,16 @@ const App: React.FC = () => {
     const [competitiveAnimationState, setCompetitiveAnimationState] = useState<{ isPlaying: boolean; currentStep: number } | null>(null);
     const [sidebarTab, setSidebarTab] = useState<'input' | 'results'>('input');
 
-    const ai = useMemo(() => process.env.API_KEY ? new GoogleGenAI({ apiKey: process.env.API_KEY }) : null, []);
+    const ai = useMemo(() => {
+        const apiKey = process.env.API_KEY;
+        if (apiKey) {
+            console.log("Gemini API key loaded successfully");
+            return new GoogleGenAI({ apiKey });
+        } else {
+            console.warn("Gemini API key not found. Please check your .env.local file.");
+            return null;
+        }
+    }, []);
     const workerRef = React.useRef<Worker | null>(null);
 
 

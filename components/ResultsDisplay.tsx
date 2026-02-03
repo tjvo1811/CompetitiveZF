@@ -98,15 +98,23 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
         });
     };
 
-    const nodeCounts = useMemo(() => {
-        if (!gameState) return { blue: 0, red: 0 };
-        let blue = 0, red = 0;
-        for (const color of gameState.values()) {
+    const countColors = (state: GameState | null) => {
+        if (!state) return { blue: 0, red: 0 };
+        let blue = 0;
+        let red = 0;
+        for (const color of state.values()) {
             if (color === 'blue') blue++;
             if (color === 'red') red++;
         }
         return { blue, red };
-    }, [gameState]);
+    };
+
+    const nodeCounts = useMemo(() => countColors(gameState), [gameState]);
+    const finalCounts = useMemo(() => {
+        if (!selectedPair || selectedPair.history.length === 0) return { blue: 0, red: 0 };
+        const finalState = selectedPair.history[selectedPair.history.length - 1] ?? null;
+        return countColors(finalState);
+    }, [selectedPair]);
 
     if (!competitiveResults || !selectedPair) {
         return (
@@ -146,6 +154,8 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                     >
                         {nodeCounts.blue}
                     </motion.p>
+                    <p className="mt-1 text-xs text-blue-600/80 dark:text-blue-300/80">Final</p>
+                    <p className="text-lg font-semibold text-blue-700 dark:text-blue-200">{finalCounts.blue}</p>
                 </motion.div>
                 <motion.div
                     variants={statsVariants}
@@ -160,6 +170,8 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                     >
                         {nodeCounts.red}
                     </motion.p>
+                    <p className="mt-1 text-xs text-red-600/80 dark:text-red-300/80">Final</p>
+                    <p className="text-lg font-semibold text-red-700 dark:text-red-200">{finalCounts.red}</p>
                 </motion.div>
             </motion.div>
 
