@@ -334,8 +334,8 @@ const App: React.FC = () => {
                 </div>
             </header>
 
-
-
+            {/* Main content wrapper - gets dark mode */}
+            <div className={`flex-grow flex flex-col ${theme === 'dark' ? 'dark bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-800'}`}>
             {/* Main content */}
             <main className="flex-grow w-full max-w-screen-2xl mx-auto p-4 sm:p-6 lg:p-8">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full">
@@ -529,6 +529,7 @@ const App: React.FC = () => {
                     </div>
                 </div>
             </footer>
+            </div>
 
             {/* Command Palette */}
             <CommandPalette

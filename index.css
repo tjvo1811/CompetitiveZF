@@ -30,9 +30,9 @@
     @apply bg-slate-50 text-slate-800;
   }
 
-  /* Dark mode overrides */
-  .dark body {
-    @apply bg-slate-900 text-slate-100;
+  /* Keep body light even when dark mode is on documentElement */
+  html.dark body {
+    @apply bg-slate-50 text-slate-800;
   }
 }
 
@@ -135,9 +135,13 @@ svg text {
 
 /* Edge styles */
 .graph-edge {
-  stroke: #94a3b8;
+  stroke: #000000;
   stroke-width: 2;
   transition: stroke 0.2s, stroke-width 0.2s;
+}
+
+.dark .graph-edge {
+  stroke: #ffffff;
 }
 
 .graph-edge:hover {

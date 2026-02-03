@@ -57,7 +57,7 @@ export function useGraphSimulation(
         svg.selectAll("*").remove();
 
         const container = svg.append("g");
-        const linkGroup = container.append("g").attr("stroke", "#000000").attr("stroke-opacity", 0.6);
+        const linkGroup = container.append("g");
         const nodeGroup = container.append("g");
 
         const simulation = d3.forceSimulation<SimulationNode, SimulationLink>()
@@ -207,6 +207,7 @@ export function useGraphSimulation(
         const linkElements = linkGroup.selectAll<SVGLineElement, ResolvedSimulationLink>("line")
             .data(edges, (d) => `${typeof d.source === 'string' ? d.source : (d.source as SimulationNode).id}-${typeof d.target === 'string' ? d.target : (d.target as SimulationNode).id}`)
             .join("line")
+            .attr("class", "graph-edge")
             .attr("stroke-width", 2);
 
         const nodeElements = nodeGroup.selectAll<SVGGElement, SimulationNode>("g")
@@ -226,6 +227,29 @@ export function useGraphSimulation(
         // Use higher alpha for new graphs to give simulation more time to spread out
         const hasNewNodes = totalNewNodes > 0;
         simulation.alpha(hasNewNodes ? 1 : 0.3).restart();
+    }, [graph]);
+
+    // --- Effect 3: Update edge colors based on dark mode ---
+    useEffect(() => {
+        const { linkElements } = selectionsRef.current;
+        if (!linkElements) return;
+
+        const updateEdgeColors = () => {
+            const isDark = document.documentElement.classList.contains('dark');
+            linkElements.attr("stroke", isDark ? "#ffffff" : "#000000");
+        };
+
+        // Update immediately
+        updateEdgeColors();
+
+        // Watch for theme changes
+        const observer = new MutationObserver(updateEdgeColors);
+        observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['class']
+        });
+
+        return () => observer.disconnect();
     }, [graph]);
 
     return { simulationRef, selectionsRef, lastClickPosition };
