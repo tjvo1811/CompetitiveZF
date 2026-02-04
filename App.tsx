@@ -3,7 +3,7 @@ import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { Moon, Sun, PanelLeftClose, PanelLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState } from './types';
+import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState, NodeColor, CompetitiveResultDetail } from './types';
 import { getGraphFromImage } from './services/geminiService';
 import GraphInput from './components/GraphInput';
 import GraphDisplay from './components/GraphDisplay';
@@ -58,6 +58,7 @@ const App: React.FC = () => {
     const [competitiveResults, setCompetitiveResults] = useState<CompetitiveCalculationResult | null>(null);
     const [selectedSetIndex, setSelectedSetIndex] = useState(0);
     const [selectedCompetitivePairIndex, setSelectedCompetitivePairIndex] = useState(0);
+    const [selectedPathIndex, setSelectedPathIndex] = useState(0);
 
     // UI state
     const [inputMode, setInputMode] = useState<'manual' | 'image' | 'visual'>('manual');
@@ -65,6 +66,7 @@ const App: React.FC = () => {
     const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('efficient');
     const [animationState, setAnimationState] = useState<{ isPlaying: boolean; currentStep: number; history: string[][] } | null>(null);
     const [competitiveAnimationState, setCompetitiveAnimationState] = useState<{ isPlaying: boolean; currentStep: number } | null>(null);
+    const [playModeState, setPlayModeState] = useState<{ isActive: boolean; currentStep: number; userPath: GameState[] } | null>(null);
     const [sidebarTab, setSidebarTab] = useState<'input' | 'results'>('input');
 
     const ai = useMemo(() => {
@@ -238,7 +240,9 @@ const App: React.FC = () => {
 
     const handleSelectCompetitivePair = useCallback((index: number) => {
         setSelectedCompetitivePairIndex(index);
+        setSelectedPathIndex(0); // Reset path index when pair changes
         setCompetitiveAnimationState(null);
+        setPlayModeState(null); // Reset play mode when pair changes
     }, []);
 
     const handleResetCompetition = useCallback(() => {
@@ -250,9 +254,25 @@ const App: React.FC = () => {
 
     const currentGameState: GameState | null = useMemo(() => {
         if (analysisMode !== 'competitive' || !selectedCompetitivePair) return null;
+        
+        // Use play mode path if active, otherwise use animation state
+        if (playModeState?.isActive && playModeState.userPath.length > 0) {
+            return playModeState.userPath[playModeState.currentStep] || null;
+        }
+        
+        // Get the history to use
+        let historyToUse = selectedCompetitivePair.history;
+        if (selectedCompetitivePair.allPaths && selectedCompetitivePair.allPaths.length > 0) {
+            const selectedPath = selectedCompetitivePair.allPaths[selectedPathIndex] || selectedCompetitivePair.allPaths[0];
+            historyToUse = selectedPath.history;
+        }
+        
+        // If animation hasn't started, show initial state (step 0)
+        // Otherwise use the current step from animation state
         const currentStep = competitiveAnimationState?.currentStep ?? 0;
-        return selectedCompetitivePair.history[currentStep] || null;
-    }, [analysisMode, selectedCompetitivePair, competitiveAnimationState]);
+        
+        return historyToUse[currentStep] || null;
+    }, [analysisMode, selectedCompetitivePair, competitiveAnimationState, selectedPathIndex, playModeState]);
 
     const handleStartAnimation = useCallback(() => {
         if (selectedResult) {
@@ -454,6 +474,8 @@ const App: React.FC = () => {
                                                         competitiveAnimationState={competitiveAnimationState}
                                                         setCompetitiveAnimationState={setCompetitiveAnimationState}
                                                         onStartCompetitiveAnimation={handleStartCompetitiveAnimation}
+                                                        selectedPathIndex={selectedPathIndex}
+                                                        onSelectPath={setSelectedPathIndex}
                                                     />
                                                 </motion.div>
                                             )}
@@ -502,6 +524,10 @@ const App: React.FC = () => {
                                 gameState={currentGameState}
                                 initialBlue={new Set(selectedCompetitivePair?.setBlue)}
                                 initialRed={new Set(selectedCompetitivePair?.setRed)}
+                                playModeState={playModeState}
+                                setPlayModeState={setPlayModeState}
+                                selectedCompetitivePair={selectedCompetitivePair}
+                                selectedPathIndex={selectedPathIndex}
                             />
                         </div>
                     </motion.div>

@@ -33,10 +33,17 @@ export interface CalculationResult {
 // New types for competitive mode
 export type AnalysisMode = 'efficient' | 'minimumSet' | 'minimumTime' | 'competitive';
 
+export interface GamePath {
+    pathId: string; // e.g., "Path 1", "Path 2"
+    history: GameState[];
+    choices: Array<{ step: number; move: string; reason: string }>; // Track choices made
+}
+
 export interface CompetitiveResultDetail {
     setBlue: string[];
     setRed: string[];
-    history: GameState[];
+    history: GameState[]; // Keep for backward compatibility (default path)
+    allPaths: GamePath[]; // New: all possible paths
 }
 
 export interface CompetitiveCalculationResult {

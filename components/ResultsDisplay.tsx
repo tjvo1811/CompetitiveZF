@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useMemo } from 'react';
+import React, { useEffect, useRef, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { CalculationResult, CompetitiveCalculationResult, AnalysisMode, GameState } from '../types';
-import { PlayIcon, PauseIcon, RewindIcon, InfoIcon, ChevronLeftIcon, ChevronRightIcon, RotateCcwIcon, ChevronDownIcon, ChevronUpIcon } from './IconComponents';
+import { PlayIcon, PauseIcon, RewindIcon, InfoIcon, ChevronLeftIcon, ChevronRightIcon, RotateCcwIcon, ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from './IconComponents';
 
 // Animation variants
 const containerVariants = {
@@ -41,6 +41,8 @@ interface ResultsDisplayProps {
     competitiveAnimationState: { isPlaying: boolean; currentStep: number; } | null;
     setCompetitiveAnimationState: React.Dispatch<React.SetStateAction<{ isPlaying: boolean; currentStep: number; } | null>>;
     onStartCompetitiveAnimation: () => void;
+    selectedPathIndex?: number;
+    onSelectPath?: (index: number) => void;
 }
 
 const ResultsDisplay: React.FC<ResultsDisplayProps> = (props) => {
@@ -58,21 +60,128 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     gameState,
     competitiveAnimationState,
     setCompetitiveAnimationState,
-    onStartCompetitiveAnimation
+    onStartCompetitiveAnimation,
+    selectedPathIndex: externalSelectedPathIndex,
+    onSelectPath
 }) => {
     const intervalRef = useRef<number | null>(null);
-    const selectedPair = competitiveResults?.results[selectedCompetitivePairIndex];
     const [isInfoExpanded, setIsInfoExpanded] = React.useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [internalSelectedPathIndex, setInternalSelectedPathIndex] = useState(0);
+    const [expandedPairs, setExpandedPairs] = useState<Set<number>>(new Set());
+    const [expandAll, setExpandAll] = useState(false);
+    const [pairPathSelections, setPairPathSelections] = useState<Map<number, number>>(new Map());
+    
+    // Use external path index if provided, otherwise use internal state
+    const selectedPathIndex = externalSelectedPathIndex !== undefined ? externalSelectedPathIndex : internalSelectedPathIndex;
+    const setSelectedPathIndex = onSelectPath || setInternalSelectedPathIndex;
+
+    // Clear search when results change
+    useEffect(() => {
+        setSearchQuery('');
+    }, [competitiveResults]);
+
+    // Filter results based on search query
+    const filteredPairs = useMemo(() => {
+        if (!competitiveResults) return [];
+        const query = searchQuery.trim().toLowerCase();
+        if (!query) return competitiveResults.results.map((pair, i) => ({ ...pair, originalIndex: i }));
+        
+        // Split query by spaces and commas, filter out empty strings
+        const searchNodes = query.split(/[\s,]+/).filter(n => n.length > 0);
+        if (searchNodes.length === 0) return competitiveResults.results.map((pair, i) => ({ ...pair, originalIndex: i }));
+        
+        return competitiveResults.results
+            .map((pair, i) => ({ ...pair, originalIndex: i }))
+            .filter(pair => {
+                // Combine both sets for searching (order-independent)
+                const allNodes = [...pair.setBlue, ...pair.setRed].map(n => n.toLowerCase());
+                // Check if ALL searched nodes are present
+                return searchNodes.every(searchNode => allNodes.includes(searchNode));
+            });
+    }, [competitiveResults, searchQuery]);
+
+    const selectedPair = competitiveResults?.results[selectedCompetitivePairIndex];
+
+    // Reset path index when pair changes
+    useEffect(() => {
+        const pairPathIndex = pairPathSelections.get(selectedCompetitivePairIndex);
+        if (pairPathIndex !== undefined) {
+            setSelectedPathIndex(pairPathIndex);
+        } else {
+            setSelectedPathIndex(0);
+        }
+    }, [selectedCompetitivePairIndex]);
+
+    // Update expand all state
+    useEffect(() => {
+        if (expandAll && competitiveResults) {
+            const allIndices = new Set(competitiveResults.results.map((_, i) => i));
+            setExpandedPairs(allIndices);
+        } else if (!expandAll && expandedPairs.size === competitiveResults?.results.length) {
+            // Only clear if all were expanded (user clicked collapse all)
+            setExpandedPairs(new Set());
+        }
+    }, [expandAll, competitiveResults]);
+
+    const togglePairExpansion = (index: number) => {
+        setExpandedPairs(prev => {
+            const newSet = new Set(prev);
+            if (newSet.has(index)) {
+                newSet.delete(index);
+                // If collapsing and all were expanded, turn off expand all
+                if (expandAll && newSet.size < (competitiveResults?.results.length ?? 0)) {
+                    setExpandAll(false);
+                }
+            } else {
+                newSet.add(index);
+                // If all pairs are now expanded, turn on expand all
+                if (newSet.size === (competitiveResults?.results.length ?? 0)) {
+                    setExpandAll(true);
+                }
+            }
+            return newSet;
+        });
+    };
+
+    const handlePairPathChange = (pairIndex: number, pathIndex: number) => {
+        setPairPathSelections(prev => {
+            const newMap = new Map(prev);
+            newMap.set(pairIndex, pathIndex);
+            return newMap;
+        });
+        // Always update the main path selection if this pair is selected
+        if (pairIndex === selectedCompetitivePairIndex) {
+            setSelectedPathIndex(pathIndex);
+        }
+    };
+
+    // Get the currently selected path
+    const selectedPath = useMemo(() => {
+        if (!selectedPair) return null;
+        if (selectedPair.allPaths && selectedPair.allPaths.length > 0) {
+            return selectedPair.allPaths[selectedPathIndex] || selectedPair.allPaths[0];
+        }
+        // Fallback to default history if allPaths is not available
+        return {
+            pathId: 'Path 1',
+            history: selectedPair.history,
+            choices: []
+        };
+    }, [selectedPair, selectedPathIndex]);
+
+    // Get the history to use (from selected path or default)
+    const currentHistory = selectedPath?.history || selectedPair?.history || [];
 
     useEffect(() => {
         if (competitiveAnimationState?.isPlaying) {
             intervalRef.current = window.setInterval(() => {
                 setCompetitiveAnimationState!(prev => {
-                    if (!prev || !selectedPair) return null;
+                    if (!prev || !currentHistory.length) return null;
                     const nextStep = prev.currentStep + 1;
-                    if (nextStep >= selectedPair.history.length) {
+                    if (nextStep >= currentHistory.length) {
                         clearInterval(intervalRef.current!);
-                        return { ...prev, isPlaying: false, currentStep: selectedPair.history.length - 1 };
+                        return { ...prev, isPlaying: false, currentStep: currentHistory.length - 1 };
                     }
                     return { ...prev, currentStep: nextStep };
                 });
@@ -81,7 +190,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
             clearInterval(intervalRef.current);
         }
         return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-    }, [competitiveAnimationState?.isPlaying, setCompetitiveAnimationState, selectedPair]);
+    }, [competitiveAnimationState?.isPlaying, setCompetitiveAnimationState, currentHistory]);
 
     const handlePlayPause = () => {
         if (!competitiveAnimationState) onStartCompetitiveAnimation();
@@ -92,10 +201,17 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
 
     const handleNextStep = () => {
         setCompetitiveAnimationState!(prev => {
-            if (!selectedPair) return null;
+            if (!currentHistory.length) return null;
             if (!prev) return { isPlaying: false, currentStep: 1 };
-            return { ...prev, isPlaying: false, currentStep: Math.min(selectedPair.history.length - 1, prev.currentStep + 1) };
+            return { ...prev, isPlaying: false, currentStep: Math.min(currentHistory.length - 1, prev.currentStep + 1) };
         });
+    };
+
+    const handlePathChange = (newPathIndex: number) => {
+        setSelectedPathIndex(newPathIndex);
+        handlePairPathChange(selectedCompetitivePairIndex, newPathIndex);
+        // Reset animation when path changes
+        setCompetitiveAnimationState!(prev => prev ? { ...prev, isPlaying: false, currentStep: 0 } : null);
     };
 
     const countColors = (state: GameState | null) => {
@@ -111,10 +227,10 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
 
     const nodeCounts = useMemo(() => countColors(gameState), [gameState]);
     const finalCounts = useMemo(() => {
-        if (!selectedPair || selectedPair.history.length === 0) return { blue: 0, red: 0 };
-        const finalState = selectedPair.history[selectedPair.history.length - 1] ?? null;
+        if (!currentHistory.length) return { blue: 0, red: 0 };
+        const finalState = currentHistory[currentHistory.length - 1] ?? null;
         return countColors(finalState);
-    }, [selectedPair]);
+    }, [currentHistory]);
 
     if (!competitiveResults || !selectedPair) {
         return (
@@ -129,7 +245,14 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
         )
     }
 
-    const totalSteps = selectedPair.history.length - 1;
+    const totalSteps = currentHistory.length > 0 ? currentHistory.length - 1 : 0;
+    const availablePaths = selectedPair?.allPaths && selectedPair.allPaths.length > 0 
+        ? selectedPair.allPaths 
+        : (selectedPair?.history ? [{
+            pathId: 'Path 1',
+            history: selectedPair.history,
+            choices: []
+        }] : []);
 
     return (
         <motion.div
@@ -221,30 +344,213 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
             </motion.div>
 
             <motion.div variants={itemVariants}>
-                <h3 className="font-semibold text-slate-600 dark:text-slate-400 mb-2">{`Found ${competitiveResults.results.length} Disjoint Pair(s)`}</h3>
-                <div className="max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2">
-                    {competitiveResults.results.map((pair, i) => (
-                        <motion.button
-                            key={i}
-                            initial={{ opacity: 0, x: -10 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ delay: i * 0.05 }}
-                            onClick={() => onSelectCompetitivePair(i)}
-                            whileHover={{ scale: 1.01 }}
-                            whileTap={{ scale: 0.99 }}
-                            className={`w-full text-left text-sm font-mono p-2 rounded-md transition-all duration-150 ${i === selectedCompetitivePairIndex
-                                ? 'bg-red-100 dark:bg-red-900/30 ring-2 ring-red-500 shadow-md'
-                                : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-sm'
-                                }`}
-                            aria-current={i === selectedCompetitivePairIndex}
+                <div className="flex items-center justify-between mb-2">
+                    <h3 className="font-semibold text-slate-600 dark:text-slate-400">
+                        {searchQuery.trim()
+                            ? `Found ${filteredPairs.length} of ${competitiveResults.results.length} Disjoint Pair(s)`
+                            : `Found ${competitiveResults.results.length} Disjoint Pair(s)`}
+                    </h3>
+                    <button
+                        onClick={() => setExpandAll(!expandAll)}
+                        className="text-xs px-2 py-1 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
+                    >
+                        {expandAll ? 'Collapse All' : 'Expand All'}
+                    </button>
+                </div>
+                <div className="mb-2 relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <SearchIcon className="h-4 w-4 text-slate-400" />
+                    </div>
+                    <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search by node ID (e.g., a b c or a,b,c)..."
+                        className="w-full pl-10 pr-10 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                    />
+                    {searchQuery && (
+                        <button
+                            onClick={() => setSearchQuery('')}
+                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                            aria-label="Clear search"
                         >
-                            <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${pair.setBlue.join(', ')} }`}</span>
-                            <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
-                            <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${pair.setRed.join(', ')} }`}</span>
-                        </motion.button>
-                    ))}
+                            <XIcon className="h-4 w-4" />
+                        </button>
+                    )}
+                </div>
+                <div className={`${expandAll ? 'max-h-[600px]' : 'max-h-32'} overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2`}>
+                    {filteredPairs.length === 0 ? (
+                        <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">No pairs match your search</p>
+                    ) : (
+                        filteredPairs.map((pair, i) => {
+                            const originalIndex = pair.originalIndex ?? i;
+                            const isExpanded = expandedPairs.has(originalIndex);
+                            const availablePaths = pair.allPaths && pair.allPaths.length > 0 
+                                ? pair.allPaths 
+                                : (pair.history ? [{
+                                    pathId: 'Path 1',
+                                    history: pair.history,
+                                    choices: []
+                                }] : []);
+                            const selectedPathForPair = pairPathSelections.get(originalIndex) ?? 0;
+                            
+                            return (
+                                <div 
+                                    key={originalIndex} 
+                                    className="space-y-2"
+                                    onClick={(e) => {
+                                        // Prevent clicks on the container from interfering
+                                        e.stopPropagation();
+                                    }}
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <motion.button
+                                            initial={{ opacity: 0, x: -10 }}
+                                            animate={{ opacity: 1, x: 0 }}
+                                            transition={{ delay: i * 0.05 }}
+                                            onClick={() => onSelectCompetitivePair(originalIndex)}
+                                            whileHover={{ scale: 1.01 }}
+                                            whileTap={{ scale: 0.99 }}
+                                            className={`flex-1 text-left text-sm font-mono p-2 rounded-md transition-all duration-150 border-2 ${originalIndex === selectedCompetitivePairIndex
+                                                ? 'bg-red-100 dark:bg-red-900/30 border-red-500 shadow-md'
+                                                : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30 shadow-sm'
+                                                }`}
+                                            aria-current={originalIndex === selectedCompetitivePairIndex}
+                                        >
+                                            <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${pair.setBlue.join(', ')} }`}</span>
+                                            <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
+                                            <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${pair.setRed.join(', ')} }`}</span>
+                                        </motion.button>
+                                        {availablePaths.length > 1 && (
+                                            <button
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    togglePairExpansion(originalIndex);
+                                                }}
+                                                className="p-2 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
+                                                aria-label={isExpanded ? 'Collapse paths' : 'Expand paths'}
+                                            >
+                                                {isExpanded ? (
+                                                    <ChevronUpIcon className="h-4 w-4" />
+                                                ) : (
+                                                    <ChevronDownIcon className="h-4 w-4" />
+                                                )}
+                                            </button>
+                                        )}
+                                    </div>
+                                    <AnimatePresence>
+                                        {isExpanded && availablePaths.length > 1 && (
+                                            <motion.div
+                                                initial={{ opacity: 0, height: 0 }}
+                                                animate={{ opacity: 1, height: 'auto' }}
+                                                exit={{ opacity: 0, height: 0 }}
+                                                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 ml-0"
+                                                onClick={(e) => {
+                                                    // Allow clicks to pass through to buttons
+                                                    e.stopPropagation();
+                                                }}
+                                                onMouseDown={(e) => {
+                                                    // Prevent parent from capturing mousedown
+                                                    e.stopPropagation();
+                                                }}
+                                            >
+                                                {availablePaths.map((path, pathIdx) => {
+                                                    const isPathSelected = originalIndex === selectedCompetitivePairIndex && pathIdx === selectedPathIndex;
+                                                    return (
+                                                        <motion.button
+                                                            key={pathIdx}
+                                                            initial={{ opacity: 0, scale: 0.9 }}
+                                                            animate={{ opacity: 1, scale: 1 }}
+                                                            exit={{ opacity: 0, scale: 0.9 }}
+                                                            transition={{ delay: pathIdx * 0.05 }}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                handlePairPathChange(originalIndex, pathIdx);
+                                                                // Only select the pair if it's not already selected
+                                                                if (originalIndex !== selectedCompetitivePairIndex) {
+                                                                    onSelectCompetitivePair(originalIndex);
+                                                                }
+                                                            }}
+                                                            whileHover={{ scale: 1.02 }}
+                                                            whileTap={{ scale: 0.98 }}
+                                                            className={`relative text-left text-sm font-mono p-2 rounded-md transition-all duration-150 border-2 cursor-pointer z-10 ${
+                                                                isPathSelected
+                                                                    ? 'bg-red-100 dark:bg-red-900/30 border-red-500 shadow-md'
+                                                                    : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30 shadow-sm'
+                                                            }`}
+                                                            type="button"
+                                                        >
+                                                            <span className="text-xs text-slate-500 dark:text-slate-400 font-normal absolute top-1 right-2 pointer-events-none">
+                                                                {path.pathId}
+                                                            </span>
+                                                            <div className="pr-12 pointer-events-none">
+                                                                <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${pair.setBlue.join(', ')} }`}</span>
+                                                                <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
+                                                                <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${pair.setRed.join(', ')} }`}</span>
+                                                            </div>
+                                                        </motion.button>
+                                                    );
+                                                })}
+                                            </motion.div>
+                                        )}
+                                    </AnimatePresence>
+                                </div>
+                            );
+                        })
+                    )}
                 </div>
             </motion.div>
+
+            {/* Path Selection for Selected Pair (if not expanded in list) - Show as visual buttons */}
+            {availablePaths.length > 1 && !expandedPairs.has(selectedCompetitivePairIndex) && (
+                <motion.div
+                    variants={itemVariants}
+                    className="space-y-2"
+                >
+                    <h4 className="text-sm font-semibold text-slate-600 dark:text-slate-400">
+                        Available Paths:
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {availablePaths.map((path, pathIdx) => {
+                            const isPathSelected = pathIdx === selectedPathIndex;
+                            return (
+                                <motion.button
+                                    key={pathIdx}
+                                    initial={{ opacity: 0, scale: 0.9 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    transition={{ delay: pathIdx * 0.05 }}
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        handlePathChange(pathIdx);
+                                    }}
+                                    onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                    }}
+                                    whileHover={{ scale: 1.02 }}
+                                    whileTap={{ scale: 0.98 }}
+                                    className={`relative text-left text-sm font-mono p-2 rounded-md transition-all duration-150 border-2 cursor-pointer z-10 ${
+                                        isPathSelected
+                                            ? 'bg-red-100 dark:bg-red-900/30 border-red-500 shadow-md'
+                                            : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30 shadow-sm'
+                                    }`}
+                                    type="button"
+                                >
+                                    <span className="text-xs text-slate-500 dark:text-slate-400 font-normal absolute top-1 right-2 pointer-events-none">
+                                        {path.pathId}
+                                    </span>
+                                    <div className="pr-12 pointer-events-none">
+                                        <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${selectedPair?.setBlue.join(', ') || ''} }`}</span>
+                                        <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
+                                        <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${selectedPair?.setRed.join(', ') || ''} }`}</span>
+                                    </div>
+                                </motion.button>
+                            );
+                        })}
+                    </div>
+                </motion.div>
+            )}
 
             <AnimatePresence>
                 {totalSteps > 0 && (
@@ -321,6 +627,12 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
 
 const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, animationState, setAnimationState, analysisMode, selectedSetIndex, onSelectSet }) => {
     const intervalRef = useRef<number | null>(null);
+    const [searchQuery, setSearchQuery] = useState('');
+
+    // Clear search when results change
+    useEffect(() => {
+        setSearchQuery('');
+    }, [results]);
 
     useEffect(() => {
         if (animationState?.isPlaying) {
@@ -342,6 +654,25 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
     }, [animationState?.isPlaying, setAnimationState]);
 
     const selectedResult = results?.results[selectedSetIndex];
+
+    // Filter results based on search query
+    const filteredResults = useMemo(() => {
+        if (!results) return [];
+        const query = searchQuery.trim().toLowerCase();
+        if (!query) return results.results.map((r, i) => ({ ...r, originalIndex: i }));
+        
+        // Split query by spaces and commas, filter out empty strings
+        const searchNodes = query.split(/[\s,]+/).filter(n => n.length > 0);
+        if (searchNodes.length === 0) return results.results.map((r, i) => ({ ...r, originalIndex: i }));
+        
+        return results.results
+            .map((r, i) => ({ ...r, originalIndex: i }))
+            .filter(r => {
+                const setNodes = r.set.map(n => n.toLowerCase());
+                // Check if ALL searched nodes are present (order-independent)
+                return searchNodes.every(searchNode => setNodes.includes(searchNode));
+            });
+    }, [results, searchQuery]);
 
     const titles = {
         efficient: { size: "Zero Forcing Number", time: "Min Propagation Time", sets: (c: number) => `Found ${c} Efficient Set${c > 1 ? 's' : ''}`, info: "An Efficient Zero Forcing Set is a minimum set that also achieves the minimum propagation time." },
@@ -428,24 +759,58 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
             </motion.div>
             
             <motion.div variants={itemVariants}>
-                <h3 className="font-semibold text-slate-600 dark:text-slate-400 mb-2">{currentTitles.sets(results.results.length)}</h3>
-                <div className="max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2">
-                    {results.results.map((r, i) => (
-                        <motion.button
-                            key={i}
-                            initial={{ opacity: 0, x: -10 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ delay: i * 0.05 }}
-                            onClick={() => onSelectSet!(i)}
-                            whileHover={{ scale: 1.01 }}
-                            whileTap={{ scale: 0.99 }}
-                            className={`w-full text-left text-sm text-slate-800 dark:text-slate-200 font-mono p-2 rounded-md transition-all duration-150 ${i === selectedSetIndex ? 'bg-red-100 dark:bg-red-900/30 ring-2 ring-red-500 shadow-md' : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-sm'}`}
-                            aria-current={i === selectedSetIndex}
+                <div className="flex items-center justify-between mb-2">
+                    <h3 className="font-semibold text-slate-600 dark:text-slate-400">
+                        {searchQuery.trim() 
+                            ? `Found ${filteredResults.length} of ${results.results.length} ${currentTitles.sets(results.results.length).replace(/Found \d+ /, '')}`
+                            : currentTitles.sets(results.results.length)}
+                    </h3>
+                </div>
+                <div className="mb-2 relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <SearchIcon className="h-4 w-4 text-slate-400" />
+                    </div>
+                    <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search by node ID (e.g., a b c or a,b,c)..."
+                        className="w-full pl-10 pr-10 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                    />
+                    {searchQuery && (
+                        <button
+                            onClick={() => setSearchQuery('')}
+                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                            aria-label="Clear search"
                         >
-                            <span className="font-semibold">{`{ ${r.set.join(', ')} }`}</span>
-                            {analysisMode === 'minimumSet' && <span className="text-xs text-slate-500 ml-2 font-sans">(Time: {r.propagationTime})</span>}
-                        </motion.button>
-                    ))}
+                            <XIcon className="h-4 w-4" />
+                        </button>
+                    )}
+                </div>
+                <div className="max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2">
+                    {filteredResults.length === 0 ? (
+                        <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">No sets match your search</p>
+                    ) : (
+                        filteredResults.map((r, i) => {
+                            const originalIndex = r.originalIndex ?? i;
+                            return (
+                                <motion.button
+                                    key={originalIndex}
+                                    initial={{ opacity: 0, x: -10 }}
+                                    animate={{ opacity: 1, x: 0 }}
+                                    transition={{ delay: i * 0.05 }}
+                                    onClick={() => onSelectSet!(originalIndex)}
+                                    whileHover={{ scale: 1.01 }}
+                                    whileTap={{ scale: 0.99 }}
+                                    className={`w-full text-left text-sm text-slate-800 dark:text-slate-200 font-mono p-2 rounded-md transition-all duration-150 ${originalIndex === selectedSetIndex ? 'bg-red-100 dark:bg-red-900/30 ring-2 ring-red-500 shadow-md' : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-sm'}`}
+                                    aria-current={originalIndex === selectedSetIndex}
+                                >
+                                    <span className="font-semibold">{`{ ${r.set.join(', ')} }`}</span>
+                                    {analysisMode === 'minimumSet' && <span className="text-xs text-slate-500 ml-2 font-sans">(Time: {r.propagationTime})</span>}
+                                </motion.button>
+                            );
+                        })
+                    )}
                 </div>
             </motion.div>
             

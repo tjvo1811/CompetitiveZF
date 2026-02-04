@@ -1,4 +1,4 @@
-import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, CompetitiveResultDetail, GameState, NodeColor } from '../types';
+import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, CompetitiveResultDetail, GameState, NodeColor, GamePath } from '../types';
 
 function getNeighbors(graph: Graph, nodeId: string): Set<string> {
     const neighbors = new Set<string>();
@@ -83,7 +83,11 @@ function findFastPropagationSets(graph: Graph, upperBound: number): ResultDetail
 
                 // Check if the time is within the valid range [1, upperBound]
                 if (propagationTime > 0 && propagationTime <= upperBound) {
-                    const currentResult: ResultDetail = { set: combo, propagationTime, history };
+                    const currentResult: ResultDetail = { 
+                        set: combo, 
+                        propagationTime, 
+                        history
+                    };
                     const existingResults = resultsByTime.get(propagationTime) || [];
 
                     if (existingResults.length < 2) {
@@ -166,8 +170,8 @@ function findEfficientSets(graph: Graph): string[][] {
         .map(r => r.set);
 }
 
-// Helper function for a single turn in the competitive simulation
-function takeTurn(playerColor: NodeColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): { nextState: GameState, reason: string } | null {
+// Helper function to get all possible moves for a player in a given game state
+export function getAllPossibleMoves(playerColor: NodeColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): Array<{ nextState: GameState, reason: string, move: string }> {
     // Step 1: Find all potential zero-forcing targets
     // A forcer can force if it has exactly ONE non-same-color neighbor
     // Target can be uncolored or opponent-colored
@@ -189,6 +193,8 @@ function takeTurn(playerColor: NodeColor, currentGameState: GameState, graph: Gr
     
     // Sort candidates by target ID for deterministic behavior
     candidates.sort((a, b) => a.target.localeCompare(b.target));
+    
+    const validMoves: Array<{ nextState: GameState, reason: string, move: string }> = [];
     
     // Step 2: Try each candidate, majority vote gates success
     for (const { forcer, target } of candidates) {
@@ -215,17 +221,36 @@ function takeTurn(playerColor: NodeColor, currentGameState: GameState, graph: Gr
         if (hasStrictMajority || tieOnUncolored) {
             const nextGameState = new Map(currentGameState);
             nextGameState.set(target, playerColor);
-            return { 
+            validMoves.push({ 
                 nextState: nextGameState, 
-                reason: `Force by ${forcer} (${playerNeighbors} vs ${opponentNeighbors}${isTie ? ', tie-Loss' : ''})` 
-            };
+                reason: `Force by ${forcer} (${playerNeighbors} vs ${opponentNeighbors}${isTie ? ', tie-Loss' : ''})`,
+                move: `${playerColor} forces ${target} via ${forcer}`
+            });
         }
         // Tie on opponent-colored node: defender wins (status quo preserved)
         // Or opponent has majority: force blocked, try next candidate
     }
     
-    // All candidates blocked or no candidates - turn skipped
-    return null;
+    // If no valid moves, return a "pass" move (no change)
+    if (validMoves.length === 0) {
+        validMoves.push({
+            nextState: new Map(currentGameState),
+            reason: 'No valid moves available',
+            move: `${playerColor} passes (no moves available)`
+        });
+    }
+    
+    return validMoves;
+}
+
+// Helper function for a single turn in the competitive simulation (kept for backward compatibility)
+function takeTurn(playerColor: NodeColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): { nextState: GameState, reason: string } | null {
+    const moves = getAllPossibleMoves(playerColor, currentGameState, graph, neighborsCache);
+    if (moves.length === 0 || (moves.length === 1 && moves[0].move.includes('passes'))) {
+        return null;
+    }
+    // Return first valid move (original behavior)
+    return { nextState: moves[0].nextState, reason: moves[0].reason };
 }
 
 function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRed: string[]): GameState[] {
@@ -290,6 +315,135 @@ function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRe
     return history;
 }
 
+// Recursively explore all possible game paths
+function exploreAllGamePaths(
+    graph: Graph,
+    initialBlue: string[],
+    initialRed: string[],
+    maxDepth: number = 100
+): GamePath[] {
+    const initialState: GameState = new Map();
+    initialBlue.forEach(id => initialState.set(id, 'blue'));
+    initialRed.forEach(id => initialState.set(id, 'red'));
+
+    // Pre-calculate neighbors for performance
+    const neighborsCache = new Map<string, Set<string>>();
+    graph.nodes.forEach(node => {
+        neighborsCache.set(node.id, getNeighbors(graph, node.id));
+    });
+
+    const allPaths: GamePath[] = [];
+    let pathCounter = 1;
+
+    // Helper function to check if game is over
+    const isGameOver = (state: GameState): boolean => {
+        const isFull = !graph.nodes.some(node => !state.has(node.id));
+        return isFull;
+    };
+
+    // Recursive function to explore paths
+    const explorePath = (
+        currentState: GameState,
+        history: GameState[],
+        choices: Array<{ step: number; move: string; reason: string }>,
+        currentPlayer: NodeColor,
+        depth: number,
+        consecutiveBlockedTurns: number
+    ): void => {
+        // Base cases: prevent infinite recursion
+        if (depth >= maxDepth) {
+            // Create path with current history
+            allPaths.push({
+                pathId: `Path ${pathCounter++}`,
+                history: [...history, new Map(currentState)],
+                choices: [...choices]
+            });
+            return;
+        }
+
+        // Check if game is over
+        const gameOver = isGameOver(currentState);
+        const isStalemate = consecutiveBlockedTurns >= 2;
+
+        if (gameOver || isStalemate) {
+            // Fair Play Rule: Ensure Blue gets a final turn if Red had the last turn
+            let finalHistory = [...history, new Map(currentState)];
+            const turnCount = finalHistory.length - 1;
+            const redHadLastTurn = turnCount % 2 === 1;
+            
+            if (redHadLastTurn && gameOver) {
+                finalHistory.push(new Map(currentState));
+            }
+
+            allPaths.push({
+                pathId: `Path ${pathCounter++}`,
+                history: finalHistory,
+                choices: [...choices]
+            });
+            return;
+        }
+
+        // Get all possible moves for current player
+        const moves = getAllPossibleMoves(currentPlayer, currentState, graph, neighborsCache);
+        
+        // Filter out "pass" moves if there are actual moves available
+        const actualMoves = moves.filter(m => !m.move.includes('passes'));
+        const hasActualMoves = actualMoves.length > 0;
+
+        if (hasActualMoves) {
+            // Explore each possible move
+            for (const move of actualMoves) {
+                const newHistory = [...history, new Map(currentState)];
+                const newChoices = [...choices, {
+                    step: depth,
+                    move: move.move,
+                    reason: move.reason
+                }];
+                
+                const nextPlayer: NodeColor = currentPlayer === 'red' ? 'blue' : 'red';
+                explorePath(
+                    move.nextState,
+                    newHistory,
+                    newChoices,
+                    nextPlayer,
+                    depth + 1,
+                    0 // Reset consecutive blocked turns on successful move
+                );
+            }
+        } else {
+            // No moves available - pass turn
+            const newHistory = [...history, new Map(currentState)];
+            const newChoices = [...choices, {
+                step: depth,
+                move: `${currentPlayer} passes (no moves available)`,
+                reason: 'No valid moves available'
+            }];
+            
+            const nextPlayer: NodeColor = currentPlayer === 'red' ? 'blue' : 'red';
+            explorePath(
+                currentState, // State doesn't change on pass
+                newHistory,
+                newChoices,
+                nextPlayer,
+                depth + 1,
+                consecutiveBlockedTurns + 1
+            );
+        }
+    };
+
+    // Start exploration with Red going first
+    explorePath(
+        initialState,
+        [new Map(initialState)],
+        [],
+        'red',
+        0,
+        0
+    );
+
+    return allPaths;
+}
+
 export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculationResult {
     const allMinimumSetDetails = findMinimumSetDetails(graph);
 
@@ -314,12 +468,32 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
                     const sortedB = [...setB_nodes].sort();
 
                     // Variation 1: A is Blue, B is Red
-                    const history1 = runCompetitiveSimulation(graph, sortedA, sortedB);
-                    pairs.push({ setBlue: sortedA, setRed: sortedB, history: history1 });
+                    const allPaths1 = exploreAllGamePaths(graph, sortedA, sortedB);
+                    const history1 = allPaths1.length > 0 ? allPaths1[0].history : runCompetitiveSimulation(graph, sortedA, sortedB);
+                    pairs.push({ 
+                        setBlue: sortedA, 
+                        setRed: sortedB, 
+                        history: history1,
+                        allPaths: allPaths1.length > 0 ? allPaths1 : [{
+                            pathId: 'Path 1',
+                            history: history1,
+                            choices: []
+                        }]
+                    });
 
                     // Variation 2 (opposite): B is Blue, A is Red
-                    const history2 = runCompetitiveSimulation(graph, sortedB, sortedA);
-                    pairs.push({ setBlue: sortedB, setRed: sortedA, history: history2 });
+                    const allPaths2 = exploreAllGamePaths(graph, sortedB, sortedA);
+                    const history2 = allPaths2.length > 0 ? allPaths2[0].history : runCompetitiveSimulation(graph, sortedB, sortedA);
+                    pairs.push({ 
+                        setBlue: sortedB, 
+                        setRed: sortedA, 
+                        history: history2,
+                        allPaths: allPaths2.length > 0 ? allPaths2 : [{
+                            pathId: 'Path 1',
+                            history: history2,
+                            choices: []
+                        }]
+                    });
                 }
             }
         }
