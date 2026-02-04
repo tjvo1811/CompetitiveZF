@@ -66,6 +66,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
 }) => {
     const intervalRef = useRef<number | null>(null);
     const [isInfoExpanded, setIsInfoExpanded] = React.useState(false);
+    const [isPathsExpanded, setIsPathsExpanded] = React.useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [internalSelectedPathIndex, setInternalSelectedPathIndex] = useState(0);
     const [expandedPairs, setExpandedPairs] = useState<Set<number>>(new Set());
@@ -507,48 +508,68 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                     variants={itemVariants}
                     className="space-y-2"
                 >
-                    <h4 className="text-sm font-semibold text-slate-600 dark:text-slate-400">
-                        Available Paths:
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                        {availablePaths.map((path, pathIdx) => {
-                            const isPathSelected = pathIdx === selectedPathIndex;
-                            return (
-                                <motion.button
-                                    key={pathIdx}
-                                    initial={{ opacity: 0, scale: 0.9 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    transition={{ delay: pathIdx * 0.05 }}
-                                    onClick={(e) => {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        handlePathChange(pathIdx);
-                                    }}
-                                    onMouseDown={(e) => {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                    }}
-                                    whileHover={{ scale: 1.02 }}
-                                    whileTap={{ scale: 0.98 }}
-                                    className={`relative text-left text-sm font-mono p-2 rounded-md transition-all duration-150 border-2 cursor-pointer z-10 ${
-                                        isPathSelected
-                                            ? 'bg-red-100 dark:bg-red-900/30 border-red-500 shadow-md'
-                                            : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30 shadow-sm'
-                                    }`}
-                                    type="button"
-                                >
-                                    <span className="text-xs text-slate-500 dark:text-slate-400 font-normal absolute top-1 right-2 pointer-events-none">
-                                        {path.pathId}
-                                    </span>
-                                    <div className="pr-12 pointer-events-none">
-                                        <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${selectedPair?.setBlue.join(', ') || ''} }`}</span>
-                                        <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
-                                        <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${selectedPair?.setRed.join(', ') || ''} }`}</span>
-                                    </div>
-                                </motion.button>
-                            );
-                        })}
-                    </div>
+                    <button
+                        onClick={() => setIsPathsExpanded(!isPathsExpanded)}
+                        className="flex items-center justify-between w-full text-left p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    >
+                        <h4 className="text-sm font-semibold text-slate-600 dark:text-slate-400">
+                            Available Paths:
+                        </h4>
+                        <motion.div
+                            animate={{ rotate: isPathsExpanded ? 180 : 0 }}
+                            className="ml-2 flex-shrink-0"
+                        >
+                            <ChevronDownIcon className="h-5 w-5 text-slate-400" />
+                        </motion.div>
+                    </button>
+                    <AnimatePresence>
+                        {isPathsExpanded && (
+                            <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                exit={{ opacity: 0, height: 0 }}
+                                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"
+                            >
+                                {availablePaths.map((path, pathIdx) => {
+                                    const isPathSelected = pathIdx === selectedPathIndex;
+                                    return (
+                                        <motion.button
+                                            key={pathIdx}
+                                            initial={{ opacity: 0, scale: 0.9 }}
+                                            animate={{ opacity: 1, scale: 1 }}
+                                            transition={{ delay: pathIdx * 0.05 }}
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                handlePathChange(pathIdx);
+                                            }}
+                                            onMouseDown={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                            }}
+                                            whileHover={{ scale: 1.02 }}
+                                            whileTap={{ scale: 0.98 }}
+                                            className={`relative text-left text-sm font-mono p-2 rounded-md transition-all duration-150 border-2 cursor-pointer z-10 ${
+                                                isPathSelected
+                                                    ? 'bg-red-100 dark:bg-red-900/30 border-red-500 shadow-md'
+                                                    : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30 shadow-sm'
+                                            }`}
+                                            type="button"
+                                        >
+                                            <span className="text-xs text-slate-500 dark:text-slate-400 font-normal absolute top-1 right-2 pointer-events-none">
+                                                {path.pathId}
+                                            </span>
+                                            <div className="pr-12 pointer-events-none">
+                                                <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${selectedPair?.setBlue.join(', ') || ''} }`}</span>
+                                                <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
+                                                <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${selectedPair?.setRed.join(', ') || ''} }`}</span>
+                                            </div>
+                                        </motion.button>
+                                    );
+                                })}
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
                 </motion.div>
             )}
 

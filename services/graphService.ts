@@ -173,8 +173,8 @@ function findEfficientSets(graph: Graph): string[][] {
 // Helper function to get all possible moves for a player in a given game state
 export function getAllPossibleMoves(playerColor: NodeColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): Array<{ nextState: GameState, reason: string, move: string }> {
     // Step 1: Find all potential zero-forcing targets
-    // A forcer can force if it has exactly ONE non-same-color neighbor
-    // Target can be uncolored or opponent-colored
+    // Zero-forcing rule: A node can force a neighbor if ALL neighbors except one are colored
+    // The target can be uncolored or opponent-colored
     
     const candidates: Array<{forcer: string, target: string}> = [];
     
@@ -182,12 +182,38 @@ export function getAllPossibleMoves(playerColor: NodeColor, currentGameState: Ga
         if (color !== playerColor) continue;
         
         const neighbors = neighborsCache.get(nodeId)!;
-        const nonSameColorNeighbors = [...neighbors].filter(n => 
-            currentGameState.get(n) !== playerColor
-        );
+        const neighborList = [...neighbors];
         
-        if (nonSameColorNeighbors.length === 1) {
-            candidates.push({ forcer: nodeId, target: nonSameColorNeighbors[0] });
+        // Count neighbors by type
+        let uncoloredCount = 0;
+        let sameColorCount = 0;
+        let opponentColorCount = 0;
+        let uncoloredTarget: string | null = null;
+        let opponentTarget: string | null = null;
+        
+        for (const neighborId of neighborList) {
+            const neighborColor = currentGameState.get(neighborId);
+            if (neighborColor === undefined) {
+                uncoloredCount++;
+                uncoloredTarget = neighborId;
+            } else if (neighborColor === playerColor) {
+                sameColorCount++;
+            } else {
+                opponentColorCount++;
+                opponentTarget = neighborId;
+            }
+        }
+        
+        // Zero-forcing: exactly one non-same-color neighbor (uncolored or opponent)
+        // All other neighbors must be the same color (colored)
+        const nonSameColorCount = uncoloredCount + opponentColorCount;
+        
+        if (nonSameColorCount === 1) {
+            // Determine the target (prefer uncolored if both exist, but should only be one)
+            const target = uncoloredTarget || opponentTarget;
+            if (target) {
+                candidates.push({ forcer: nodeId, target });
+            }
         }
     }
     
@@ -352,10 +378,10 @@ function exploreAllGamePaths(
     ): void => {
         // Base cases: prevent infinite recursion
         if (depth >= maxDepth) {
-            // Create path with current history
+            // Create path with current history (already includes current state)
             allPaths.push({
                 pathId: `Path ${pathCounter++}`,
-                history: [...history, new Map(currentState)],
+                history: [...history],
                 choices: [...choices]
             });
             return;
@@ -367,7 +393,7 @@ function exploreAllGamePaths(
 
         if (gameOver || isStalemate) {
             // Fair Play Rule: Ensure Blue gets a final turn if Red had the last turn
-            let finalHistory = [...history, new Map(currentState)];
+            let finalHistory = [...history];
             const turnCount = finalHistory.length - 1;
             const redHadLastTurn = turnCount % 2 === 1;
             
@@ -393,7 +419,7 @@ function exploreAllGamePaths(
         if (hasActualMoves) {
             // Explore each possible move
             for (const move of actualMoves) {
-                const newHistory = [...history, new Map(currentState)];
+                const newHistory = [...history, new Map(move.nextState)];
                 const newChoices = [...choices, {
                     step: depth,
                     move: move.move,
