@@ -524,21 +524,9 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
         return pairs;
     };
 
-    // 1. Try with efficient sets (fastest propagation time)
-    const minPropagationTime = Math.min(...allMinimumSetDetails.map(r => r.propagationTime));
-    const efficientSets = allMinimumSetDetails
-        .filter(r => r.propagationTime === minPropagationTime)
-        .map(r => r.set);
-
-    let disjointPairs = findPairs(efficientSets);
-
-    // 2. Fallback: If no disjoint pairs found among efficient sets, try all minimum sets
-    if (disjointPairs.length === 0) {
-        const allMinimumSets = allMinimumSetDetails.map(r => r.set);
-        // Optimization: Avoid re-checking pairs we already checked? 
-        // For simplicity and robustness, just check all. The number of minimum sets is usually small.
-        disjointPairs = findPairs(allMinimumSets);
-    }
+    // Find all disjoint pairs from ALL minimum zero-forcing sets
+    const allMinimumSets = allMinimumSetDetails.map(r => r.set);
+    const disjointPairs = findPairs(allMinimumSets);
 
     return { results: disjointPairs };
 }
