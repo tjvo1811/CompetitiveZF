@@ -234,27 +234,25 @@ export function getAllPossibleMoves(playerColor: NodeColor, currentGameState: Ga
             else if (neighborColor !== undefined) opponentNeighbors++;
         }
         
-        // Majority vote with tie-breaking rules
+        // Majority vote (only needed to flip opponent-colored nodes)
         const targetCurrentColor = currentGameState.get(target); // undefined if uncolored
-        const isTie = playerNeighbors === opponentNeighbors;
 
         // Success conditions:
-        // 1. Strict majority: playerNeighbors > opponentNeighbors
-        // 2. Tie on uncolored node: first come first serve (attacker wins)
+        // 1. Strict majority: playerNeighbors > opponentNeighbors (required to flip opponent nodes)
+        // 2. Uncolored node: first come first serve (always succeeds, opponent can force back)
         const hasStrictMajority = playerNeighbors > opponentNeighbors;
-        const tieOnUncolored = isTie && targetCurrentColor === undefined;
+        const isUncolored = targetCurrentColor === undefined;
 
-        if (hasStrictMajority || tieOnUncolored) {
+        if (hasStrictMajority || isUncolored) {
             const nextGameState = new Map(currentGameState);
             nextGameState.set(target, playerColor);
             validMoves.push({ 
                 nextState: nextGameState, 
-                reason: `Force by ${forcer} (${playerNeighbors} vs ${opponentNeighbors}${isTie ? ', tie-Loss' : ''})`,
+                reason: `Force by ${forcer} (${playerNeighbors} vs ${opponentNeighbors}${isUncolored ? ', first come first serve' : ''})`,
                 move: `${playerColor} forces ${target} via ${forcer}`
             });
         }
-        // Tie on opponent-colored node: defender wins (status quo preserved)
-        // Or opponent has majority: force blocked, try next candidate
+        // Opponent-colored node without strict majority: force blocked
     }
     
     // If no valid moves, return a "pass" move (no change)
