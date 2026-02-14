@@ -72,35 +72,71 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     const [expandedPairs, setExpandedPairs] = useState<Set<number>>(new Set());
     const [expandAll, setExpandAll] = useState(false);
     const [pairPathSelections, setPairPathSelections] = useState<Map<number, number>>(new Map());
+    const [competitiveSubTab, setCompetitiveSubTab] = useState<'complete' | 'incomplete'>('complete');
     
     // Use external path index if provided, otherwise use internal state
     const selectedPathIndex = externalSelectedPathIndex !== undefined ? externalSelectedPathIndex : internalSelectedPathIndex;
     const setSelectedPathIndex = onSelectPath || setInternalSelectedPathIndex;
 
-    // Clear search when results change
+    // Clear search and reset sub-tab when results change
     useEffect(() => {
         setSearchQuery('');
+        setCompetitiveSubTab('complete');
     }, [competitiveResults]);
 
-    // Filter results based on search query
+    // Compute sub-tab counts (before search filtering) for badge display
+    const subTabCounts = useMemo(() => {
+        if (!competitiveResults) return { complete: 0, incomplete: 0 };
+        let complete = 0;
+        let incomplete = 0;
+        for (const pair of competitiveResults.results) {
+            const paths = pair.allPaths && pair.allPaths.length > 0 ? pair.allPaths : [];
+            const hasComplete = paths.some(p => p.fillsGraph);
+            const hasIncomplete = paths.some(p => !p.fillsGraph);
+            if (hasComplete) complete++;
+            if (hasIncomplete) incomplete++;
+        }
+        return { complete, incomplete };
+    }, [competitiveResults]);
+
+    // Filter results based on sub-tab and search query.
+    // Each pair is transformed to only contain paths matching the active sub-tab.
+    // Pairs with zero matching paths for the active sub-tab are excluded.
     const filteredPairs = useMemo(() => {
         if (!competitiveResults) return [];
+
+        const isComplete = competitiveSubTab === 'complete';
+
+        // Step 1: Filter each pair's paths by sub-tab, keep only pairs with matching paths
+        const tabFiltered = competitiveResults.results
+            .map((pair, i) => {
+                const paths = pair.allPaths && pair.allPaths.length > 0 ? pair.allPaths : [];
+                const matchingPaths = paths.filter(p => isComplete ? p.fillsGraph : !p.fillsGraph);
+                return { ...pair, allPaths: matchingPaths, originalIndex: i };
+            })
+            .filter(pair => pair.allPaths.length > 0);
+
+        // Step 2: Apply search query
         const query = searchQuery.trim().toLowerCase();
-        if (!query) return competitiveResults.results.map((pair, i) => ({ ...pair, originalIndex: i }));
-        
-        // Split query by spaces and commas, filter out empty strings
+        if (!query) return tabFiltered;
+
         const searchNodes = query.split(/[\s,]+/).filter(n => n.length > 0);
-        if (searchNodes.length === 0) return competitiveResults.results.map((pair, i) => ({ ...pair, originalIndex: i }));
-        
-        return competitiveResults.results
-            .map((pair, i) => ({ ...pair, originalIndex: i }))
-            .filter(pair => {
-                // Combine both sets for searching (order-independent)
-                const allNodes = [...pair.setBlue, ...pair.setRed].map(n => n.toLowerCase());
-                // Check if ALL searched nodes are present
-                return searchNodes.every(searchNode => allNodes.includes(searchNode));
-            });
-    }, [competitiveResults, searchQuery]);
+        if (searchNodes.length === 0) return tabFiltered;
+
+        return tabFiltered.filter(pair => {
+            const allNodes = [...pair.setBlue, ...pair.setRed].map(n => n.toLowerCase());
+            return searchNodes.every(searchNode => allNodes.includes(searchNode));
+        });
+    }, [competitiveResults, searchQuery, competitiveSubTab]);
+
+    // Auto-select first visible pair when switching sub-tabs if current selection is not visible
+    useEffect(() => {
+        if (filteredPairs.length === 0) return;
+        const currentVisible = filteredPairs.some(p => p.originalIndex === selectedCompetitivePairIndex);
+        if (!currentVisible) {
+            onSelectCompetitivePair(filteredPairs[0].originalIndex);
+        }
+    }, [competitiveSubTab, filteredPairs]);
 
     const selectedPair = competitiveResults?.results[selectedCompetitivePairIndex];
 
@@ -167,7 +203,8 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
         return {
             pathId: 'Path 1',
             history: selectedPair.history,
-            choices: []
+            choices: [],
+            fillsGraph: false
         };
     }, [selectedPair, selectedPathIndex]);
 
@@ -247,13 +284,18 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     }
 
     const totalSteps = currentHistory.length > 0 ? currentHistory.length - 1 : 0;
-    const availablePaths = selectedPair?.allPaths && selectedPair.allPaths.length > 0 
+    const allAvailablePaths = selectedPair?.allPaths && selectedPair.allPaths.length > 0 
         ? selectedPair.allPaths 
         : (selectedPair?.history ? [{
             pathId: 'Path 1',
             history: selectedPair.history,
-            choices: []
+            choices: [],
+            fillsGraph: false
         }] : []);
+    // Filter the selected pair's paths by the active sub-tab
+    const availablePaths = allAvailablePaths.filter(p => 
+        competitiveSubTab === 'complete' ? p.fillsGraph : !p.fillsGraph
+    );
 
     return (
         <motion.div
@@ -344,12 +386,50 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 </div>
             </motion.div>
 
+            {/* Complete / Incomplete sub-tabs */}
+            <motion.div variants={itemVariants} className="flex rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
+                <button
+                    onClick={() => setCompetitiveSubTab('complete')}
+                    className={`flex-1 py-2 px-3 text-sm font-medium text-center transition-colors relative ${
+                        competitiveSubTab === 'complete'
+                            ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
+                            : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    Complete
+                    <span className={`ml-1.5 inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-xs font-semibold ${
+                        competitiveSubTab === 'complete'
+                            ? 'bg-green-200 dark:bg-green-800 text-green-800 dark:text-green-200'
+                            : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400'
+                    }`}>
+                        {subTabCounts.complete}
+                    </span>
+                </button>
+                <button
+                    onClick={() => setCompetitiveSubTab('incomplete')}
+                    className={`flex-1 py-2 px-3 text-sm font-medium text-center transition-colors relative ${
+                        competitiveSubTab === 'incomplete'
+                            ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400'
+                            : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    Incomplete
+                    <span className={`ml-1.5 inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-xs font-semibold ${
+                        competitiveSubTab === 'incomplete'
+                            ? 'bg-amber-200 dark:bg-amber-800 text-amber-800 dark:text-amber-200'
+                            : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400'
+                    }`}>
+                        {subTabCounts.incomplete}
+                    </span>
+                </button>
+            </motion.div>
+
             <motion.div variants={itemVariants}>
                 <div className="flex items-center justify-between mb-2">
                     <h3 className="font-semibold text-slate-600 dark:text-slate-400">
                         {searchQuery.trim()
-                            ? `Found ${filteredPairs.length} of ${competitiveResults.results.length} Disjoint Pair(s)`
-                            : `Found ${competitiveResults.results.length} Disjoint Pair(s)`}
+                            ? `Found ${filteredPairs.length} of ${subTabCounts[competitiveSubTab]} Disjoint Pair(s)`
+                            : `Found ${subTabCounts[competitiveSubTab]} Disjoint Pair(s)`}
                     </h3>
                     <button
                         onClick={() => setExpandAll(!expandAll)}
@@ -381,18 +461,28 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 </div>
                 <div className={`${expandAll ? 'max-h-[600px]' : 'max-h-32'} overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2`}>
                     {filteredPairs.length === 0 ? (
-                        <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">No pairs match your search</p>
+                        <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">
+                            {searchQuery.trim()
+                                ? 'No pairs match your search'
+                                : competitiveSubTab === 'complete'
+                                    ? 'No pairs with complete graph coverage'
+                                    : 'No pairs with incomplete graph coverage'}
+                        </p>
                     ) : (
                         filteredPairs.map((pair, i) => {
                             const originalIndex = pair.originalIndex ?? i;
                             const isExpanded = expandedPairs.has(originalIndex);
+                            // pair.allPaths is already filtered by sub-tab (from filteredPairs)
                             const availablePaths = pair.allPaths && pair.allPaths.length > 0 
                                 ? pair.allPaths 
                                 : (pair.history ? [{
                                     pathId: 'Path 1',
                                     history: pair.history,
-                                    choices: []
+                                    choices: [],
+                                    fillsGraph: false
                                 }] : []);
+                            // Look up original path indices in the full allPaths array for selection mapping
+                            const fullPaths = competitiveResults!.results[originalIndex]?.allPaths || [];
                             const selectedPathForPair = pairPathSelections.get(originalIndex) ?? 0;
                             
                             return (
@@ -456,17 +546,20 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                                 }}
                                             >
                                                 {availablePaths.map((path, pathIdx) => {
-                                                    const isPathSelected = originalIndex === selectedCompetitivePairIndex && pathIdx === selectedPathIndex;
+                                                    // Map filtered path index back to original index in the full allPaths array
+                                                    const originalPathIdx = fullPaths.findIndex(p => p.pathId === path.pathId);
+                                                    const effectivePathIdx = originalPathIdx >= 0 ? originalPathIdx : pathIdx;
+                                                    const isPathSelected = originalIndex === selectedCompetitivePairIndex && effectivePathIdx === selectedPathIndex;
                                                     return (
                                                         <motion.button
-                                                            key={pathIdx}
+                                                            key={path.pathId}
                                                             initial={{ opacity: 0, scale: 0.9 }}
                                                             animate={{ opacity: 1, scale: 1 }}
                                                             exit={{ opacity: 0, scale: 0.9 }}
                                                             transition={{ delay: pathIdx * 0.05 }}
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
-                                                                handlePairPathChange(originalIndex, pathIdx);
+                                                                handlePairPathChange(originalIndex, effectivePathIdx);
                                                                 // Only select the pair if it's not already selected
                                                                 if (originalIndex !== selectedCompetitivePairIndex) {
                                                                     onSelectCompetitivePair(originalIndex);
@@ -531,17 +624,20 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                 className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"
                             >
                                 {availablePaths.map((path, pathIdx) => {
-                                    const isPathSelected = pathIdx === selectedPathIndex;
+                                    // Map filtered path index back to original index in the full allPaths array
+                                    const originalPathIdx = allAvailablePaths.findIndex(p => p.pathId === path.pathId);
+                                    const effectivePathIdx = originalPathIdx >= 0 ? originalPathIdx : pathIdx;
+                                    const isPathSelected = effectivePathIdx === selectedPathIndex;
                                     return (
                                         <motion.button
-                                            key={pathIdx}
+                                            key={path.pathId}
                                             initial={{ opacity: 0, scale: 0.9 }}
                                             animate={{ opacity: 1, scale: 1 }}
                                             transition={{ delay: pathIdx * 0.05 }}
                                             onClick={(e) => {
                                                 e.preventDefault();
                                                 e.stopPropagation();
-                                                handlePathChange(pathIdx);
+                                                handlePathChange(effectivePathIdx);
                                             }}
                                             onMouseDown={(e) => {
                                                 e.preventDefault();

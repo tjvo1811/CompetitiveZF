@@ -37,6 +37,7 @@ export interface GamePath {
     pathId: string; // e.g., "Path 1", "Path 2"
     history: GameState[];
     choices: Array<{ step: number; move: string; reason: string }>; // Track choices made
+    fillsGraph: boolean; // Whether the final state fills all nodes in the graph
 }
 
 export interface CompetitiveResultDetail {
