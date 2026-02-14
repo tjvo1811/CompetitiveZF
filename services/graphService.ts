@@ -380,7 +380,8 @@ function exploreAllGamePaths(
             allPaths.push({
                 pathId: `Path ${pathCounter++}`,
                 history: [...history],
-                choices: [...choices]
+                choices: [...choices],
+                fillsGraph: isGameOver(currentState)
             });
             return;
         }
@@ -402,7 +403,8 @@ function exploreAllGamePaths(
             allPaths.push({
                 pathId: `Path ${pathCounter++}`,
                 history: finalHistory,
-                choices: [...choices]
+                choices: [...choices],
+                fillsGraph: gameOver
             });
             return;
         }
@@ -491,6 +493,13 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
                     const sortedA = [...setA_nodes].sort();
                     const sortedB = [...setB_nodes].sort();
 
+                    // Helper: check if a history's final state fills the graph
+                    const historyFillsGraph = (history: GameState[]): boolean => {
+                        if (history.length === 0) return false;
+                        const finalState = history[history.length - 1];
+                        return !graph.nodes.some(node => !finalState.has(node.id));
+                    };
+
                     // Variation 1: A is Blue, B is Red
                     const allPaths1 = exploreAllGamePaths(graph, sortedA, sortedB);
                     const history1 = allPaths1.length > 0 ? allPaths1[0].history : runCompetitiveSimulation(graph, sortedA, sortedB);
@@ -501,7 +510,8 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
                         allPaths: allPaths1.length > 0 ? allPaths1 : [{
                             pathId: 'Path 1',
                             history: history1,
-                            choices: []
+                            choices: [],
+                            fillsGraph: historyFillsGraph(history1)
                         }]
                     });
 
@@ -515,7 +525,8 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
                         allPaths: allPaths2.length > 0 ? allPaths2 : [{
                             pathId: 'Path 1',
                             history: history2,
-                            choices: []
+                            choices: [],
+                            fillsGraph: historyFillsGraph(history2)
                         }]
                     });
                 }
