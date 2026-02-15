@@ -95,25 +95,11 @@ const GraphInput: React.FC<GraphInputProps> = ({
             return;
         }
 
-        // Convert current graph to text and update if different
+        // Keep textarea in sync with external graph updates without
+        // subscribing this effect to local text edits.
         const graphText = graphToText(graph);
-        const currentGraphFromText = parseTextToGraph(text);
-        
-        // Check if the graphs are different
-        const graphEdgeSet = new Set(graph.edges.map(e => `${e.source}-${e.target}`));
-        const textEdgeSet = new Set(currentGraphFromText.edges.map(e => `${e.source}-${e.target}`));
-        const graphNodeSet = new Set(graph.nodes.map(n => n.id));
-        const textNodeSet = new Set(currentGraphFromText.nodes.map(n => n.id));
-        
-        const edgesMatch = graphEdgeSet.size === textEdgeSet.size && 
-            [...graphEdgeSet].every(e => textEdgeSet.has(e));
-        const nodesMatch = graphNodeSet.size === textNodeSet.size && 
-            [...graphNodeSet].every(n => textNodeSet.has(n));
-        
-        if (!edgesMatch || !nodesMatch) {
-            setText(graphText);
-        }
-    }, [graph, graphToText, parseTextToGraph, text]);
+        setText(prev => (prev === graphText ? prev : graphText));
+    }, [graph, graphToText]);
 
     // Auto-update graph when text changes (debounced)
     useEffect(() => {
