@@ -44,7 +44,9 @@ export interface CompetitiveResultDetail {
     setBlue: string[];
     setRed: string[];
     history: GameState[]; // Keep for backward compatibility (default path)
-    allPaths: GamePath[]; // New: all possible paths
+    // Competitive compute now returns one deterministic default path ("Path 1").
+    // The array shape is retained for UI/play-mode compatibility.
+    allPaths: GamePath[];
 }
 
 export interface CompetitiveCalculationResult {
