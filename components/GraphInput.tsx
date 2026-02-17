@@ -16,6 +16,11 @@ interface GraphInputProps {
     graph: Graph;
     analysisMode: AnalysisMode;
     setAnalysisMode: (mode: AnalysisMode) => void;
+    manualBlueSet: string[];
+    manualRedSet: string[];
+    manualSelectionTarget: 'blue' | 'red';
+    setManualSelectionTarget: (target: 'blue' | 'red') => void;
+    onClearManualSets: () => void;
 }
 
 // Custom debounce hook
@@ -51,7 +56,12 @@ const GraphInput: React.FC<GraphInputProps> = ({
     setVisualEditorTool,
     graph,
     analysisMode,
-    setAnalysisMode
+    setAnalysisMode,
+    manualBlueSet,
+    manualRedSet,
+    manualSelectionTarget,
+    setManualSelectionTarget,
+    onClearManualSets
 }) => {
     const [text, setText] = useState('a-b, b-c, c-d, d-e, e-f, f-g, g-h, h-c');
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -348,8 +358,53 @@ const GraphInput: React.FC<GraphInputProps> = ({
                             <p className={`text-sm ${analysisMode === 'competitive' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Two disjoint efficient sets compete.</p>
                         </button>
                     </div>
+                    <div>
+                        <button onClick={() => setAnalysisMode('manualDisjoint')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'manualDisjoint' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
+                            <span className={`font-semibold ${analysisMode === 'manualDisjoint' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Manual Disjoint Sets</span>
+                            <p className={`text-sm ${analysisMode === 'manualDisjoint' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Choose Blue and Red nodes directly, then validate.</p>
+                        </button>
+                    </div>
                 </div>
             </div>
+
+            {analysisMode === 'manualDisjoint' && (
+                <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/60">
+                    <p className="text-sm text-slate-600 dark:text-slate-300">
+                        Choose a target color, then click nodes in the graph to build two disjoint sets.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                        <button
+                            onClick={() => setManualSelectionTarget('blue')}
+                            className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${manualSelectionTarget === 'blue'
+                                ? 'bg-blue-100 dark:bg-blue-900/40 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200'
+                                : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
+                                }`}
+                        >
+                            Select Blue Nodes
+                        </button>
+                        <button
+                            onClick={() => setManualSelectionTarget('red')}
+                            className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${manualSelectionTarget === 'red'
+                                ? 'bg-red-100 dark:bg-red-900/40 border-red-300 dark:border-red-700 text-red-800 dark:text-red-200'
+                                : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
+                                }`}
+                        >
+                            Select Red Nodes
+                        </button>
+                    </div>
+                    <div className="text-xs space-y-1 text-slate-600 dark:text-slate-300">
+                        <p><span className="font-semibold text-blue-700 dark:text-blue-300">Blue:</span> {manualBlueSet.length > 0 ? manualBlueSet.join(', ') : 'None selected'}</p>
+                        <p><span className="font-semibold text-red-700 dark:text-red-300">Red:</span> {manualRedSet.length > 0 ? manualRedSet.join(', ') : 'None selected'}</p>
+                    </div>
+                    <button
+                        onClick={onClearManualSets}
+                        type="button"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                    >
+                        Clear Manual Selections
+                    </button>
+                </div>
+            )}
 
             <button
                 onClick={handleAnalyze}

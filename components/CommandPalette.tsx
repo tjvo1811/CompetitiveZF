@@ -321,6 +321,12 @@ export function useCommandPalette(options: {
             category: 'Analysis Mode',
             action: () => options.onSetAnalysisMode('competitive'),
         },
+        {
+            id: 'analysis-manual-disjoint',
+            label: options.analysisMode === 'manualDisjoint' ? '✓ Manual Disjoint Analysis' : 'Manual Disjoint Analysis',
+            category: 'Analysis Mode',
+            action: () => options.onSetAnalysisMode('manualDisjoint'),
+        },
     ];
 
     return {

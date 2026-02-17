@@ -68,6 +68,9 @@ const App: React.FC = () => {
     const [competitiveAnimationState, setCompetitiveAnimationState] = useState<{ isPlaying: boolean; currentStep: number } | null>(null);
     const [playModeState, setPlayModeState] = useState<{ isActive: boolean; currentStep: number; userPath: GameState[] } | null>(null);
     const [sidebarTab, setSidebarTab] = useState<'input' | 'results'>('input');
+    const [manualBlueSet, setManualBlueSet] = useState<string[]>([]);
+    const [manualRedSet, setManualRedSet] = useState<string[]>([]);
+    const [manualSelectionTarget, setManualSelectionTarget] = useState<NodeColor>('blue');
 
     const ai = useMemo(() => {
         const apiKey = process.env.API_KEY;
@@ -134,6 +137,7 @@ const App: React.FC = () => {
         setCompetitiveResults(null);
         setAnimationState(null);
         setCompetitiveAnimationState(null);
+        setPlayModeState(null);
         setError(null);
     }, []);
 
@@ -174,6 +178,9 @@ const App: React.FC = () => {
         setGraph(newGraph);
         setCalculationState('idle');
         resetAllResults();
+        const validNodeIds = new Set(newGraph.nodes.map(node => node.id));
+        setManualBlueSet(prev => prev.filter(nodeId => validNodeIds.has(nodeId)));
+        setManualRedSet(prev => prev.filter(nodeId => validNodeIds.has(nodeId)));
         // Increment ID to invalidate any pending calculations
         calculationIdRef.current++;
         // Auto-switch back to input tab when graph changes
@@ -191,7 +198,15 @@ const App: React.FC = () => {
         calculationIdRef.current++;
         const id = calculationIdRef.current;
 
-        if (analysisMode === 'competitive') {
+        if (analysisMode === 'manualDisjoint') {
+            workerRef.current.postMessage({
+                type: 'CALCULATE_MANUAL_COMPETITIVE',
+                graph,
+                setBlue: manualBlueSet,
+                setRed: manualRedSet,
+                id
+            });
+        } else if (analysisMode === 'competitive') {
             workerRef.current.postMessage({ type: 'CALCULATE_COMPETITIVE', graph, id });
         } else {
             workerRef.current.postMessage({ type: 'CALCULATE_ZERO_FORCING', graph, mode: analysisMode, id });
@@ -249,11 +264,32 @@ const App: React.FC = () => {
         setCompetitiveAnimationState(prev => prev ? { ...prev, isPlaying: false, currentStep: 0 } : null);
     }, []);
 
+    const handleManualSetNodeToggle = useCallback((nodeId: string) => {
+        if (manualSelectionTarget === 'blue') {
+            setManualBlueSet(prev => prev.includes(nodeId) ? prev.filter(id => id !== nodeId) : [...prev, nodeId]);
+            setManualRedSet(prev => prev.filter(id => id !== nodeId));
+            return;
+        }
+
+        setManualRedSet(prev => prev.includes(nodeId) ? prev.filter(id => id !== nodeId) : [...prev, nodeId]);
+        setManualBlueSet(prev => prev.filter(id => id !== nodeId));
+    }, [manualSelectionTarget]);
+
+    const handleClearManualSets = useCallback(() => {
+        setManualBlueSet([]);
+        setManualRedSet([]);
+        setPlayModeState(null);
+        setCompetitiveResults(null);
+        setSelectedCompetitivePairIndex(0);
+        setSelectedPathIndex(0);
+    }, []);
+
     const selectedResult: ResultDetail | undefined = useMemo(() => results?.results[selectedSetIndex], [results, selectedSetIndex]);
     const selectedCompetitivePair = useMemo(() => competitiveResults?.results[selectedCompetitivePairIndex], [competitiveResults, selectedCompetitivePairIndex]);
+    const isCompetitiveLikeMode = analysisMode === 'competitive' || analysisMode === 'manualDisjoint';
 
     const currentGameState: GameState | null = useMemo(() => {
-        if (analysisMode !== 'competitive' || !selectedCompetitivePair) return null;
+        if (!isCompetitiveLikeMode || !selectedCompetitivePair) return null;
         
         // Use play mode path if active, otherwise use animation state
         if (playModeState?.isActive && playModeState.userPath.length > 0) {
@@ -272,7 +308,7 @@ const App: React.FC = () => {
         const currentStep = competitiveAnimationState?.currentStep ?? 0;
         
         return historyToUse[currentStep] || null;
-    }, [analysisMode, selectedCompetitivePair, competitiveAnimationState, selectedPathIndex, playModeState]);
+    }, [isCompetitiveLikeMode, selectedCompetitivePair, competitiveAnimationState, selectedPathIndex, playModeState]);
 
     const handleStartAnimation = useCallback(() => {
         if (selectedResult) {
@@ -290,6 +326,13 @@ const App: React.FC = () => {
         setAnalysisMode(mode);
         resetAllResults();
         setCalculationState('idle');
+        setSelectedPathIndex(0);
+        setSelectedCompetitivePairIndex(0);
+        setManualSelectionTarget('blue');
+        if (mode !== 'manualDisjoint') {
+            setManualBlueSet([]);
+            setManualRedSet([]);
+        }
     }, [resetAllResults]);
 
     const handleSetInputMode = useCallback((mode: 'manual' | 'image' | 'visual') => {
@@ -431,6 +474,11 @@ const App: React.FC = () => {
                                                         graph={graph}
                                                         analysisMode={analysisMode}
                                                         setAnalysisMode={handleSetAnalysisMode}
+                                                        manualBlueSet={manualBlueSet}
+                                                        manualRedSet={manualRedSet}
+                                                        manualSelectionTarget={manualSelectionTarget}
+                                                        setManualSelectionTarget={setManualSelectionTarget}
+                                                        onClearManualSets={handleClearManualSets}
                                                     />
                                                     <AnimatePresence>
                                                         {calculationState === 'error' && (
@@ -522,12 +570,22 @@ const App: React.FC = () => {
                                 onGraphUpdate={handleGraphUpdate}
                                 analysisMode={analysisMode}
                                 gameState={currentGameState}
-                                initialBlue={new Set(selectedCompetitivePair?.setBlue)}
-                                initialRed={new Set(selectedCompetitivePair?.setRed)}
+                                initialBlue={new Set(
+                                    analysisMode === 'manualDisjoint'
+                                        ? (selectedCompetitivePair?.setBlue ?? manualBlueSet)
+                                        : (selectedCompetitivePair?.setBlue ?? [])
+                                )}
+                                initialRed={new Set(
+                                    analysisMode === 'manualDisjoint'
+                                        ? (selectedCompetitivePair?.setRed ?? manualRedSet)
+                                        : (selectedCompetitivePair?.setRed ?? [])
+                                )}
                                 playModeState={playModeState}
                                 setPlayModeState={setPlayModeState}
                                 selectedCompetitivePair={selectedCompetitivePair}
                                 selectedPathIndex={selectedPathIndex}
+                                manualSelectionTarget={manualSelectionTarget}
+                                onManualSetNodeToggle={handleManualSetNodeToggle}
                             />
                         </div>
                     </motion.div>

@@ -408,8 +408,61 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
     return { results: disjointPairs };
 }
 
+export function analyzeManualCompetitivePropagation(graph: Graph, setBlue: string[], setRed: string[]): CompetitiveCalculationResult {
+    const nodeIds = new Set(graph.nodes.map(node => node.id));
+    if (graph.nodes.length === 0) {
+        throw new Error("Cannot run manual disjoint mode on an empty graph.");
+    }
 
-export function analyzeZeroForcing(graph: Graph, mode: Omit<AnalysisMode, 'competitive'>): CalculationResult {
+    if (setBlue.length === 0 || setRed.length === 0) {
+        throw new Error("Choose at least one node for both Blue and Red sets.");
+    }
+
+    const normalizedBlue = [...new Set(setBlue)].sort();
+    const normalizedRed = [...new Set(setRed)].sort();
+
+    const invalidBlueNodes = normalizedBlue.filter(nodeId => !nodeIds.has(nodeId));
+    const invalidRedNodes = normalizedRed.filter(nodeId => !nodeIds.has(nodeId));
+    if (invalidBlueNodes.length > 0 || invalidRedNodes.length > 0) {
+        throw new Error("Manual sets contain node IDs that are not present in the current graph.");
+    }
+
+    const intersection = normalizedBlue.filter(nodeId => normalizedRed.includes(nodeId));
+    if (intersection.length > 0) {
+        throw new Error(`Blue and Red must be disjoint. Overlap found: ${intersection.join(', ')}.`);
+    }
+
+    const bluePropagation = getPropagationHistory(graph, new Set(normalizedBlue));
+    if (!bluePropagation.coloredAll) {
+        throw new Error("Blue set is not a valid zero-forcing set for this graph.");
+    }
+
+    const redPropagation = getPropagationHistory(graph, new Set(normalizedRed));
+    if (!redPropagation.coloredAll) {
+        throw new Error("Red set is not a valid zero-forcing set for this graph.");
+    }
+
+    const history = runCompetitiveSimulation(graph, normalizedBlue, normalizedRed);
+    const finalState = history[history.length - 1];
+    const fillsGraph = !graph.nodes.some(node => !finalState?.has(node.id));
+
+    return {
+        results: [{
+            setBlue: normalizedBlue,
+            setRed: normalizedRed,
+            history,
+            allPaths: [{
+                pathId: 'Path 1',
+                history,
+                choices: [],
+                fillsGraph
+            }]
+        }]
+    };
+}
+
+
+export function analyzeZeroForcing(graph: Graph, mode: Omit<AnalysisMode, 'competitive' | 'manualDisjoint'>): CalculationResult {
     const nodeIds = graph.nodes.map(n => n.id);
 
     if (nodeIds.length === 0) {

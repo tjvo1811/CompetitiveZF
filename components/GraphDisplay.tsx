@@ -25,6 +25,8 @@ interface GraphDisplayProps {
     setPlayModeState: React.Dispatch<React.SetStateAction<{ isActive: boolean; currentStep: number; userPath: GameState[] } | null>>;
     selectedCompetitivePair: CompetitiveResultDetail | null | undefined;
     selectedPathIndex: number;
+    manualSelectionTarget: NodeColor;
+    onManualSetNodeToggle: (nodeId: string) => void;
 }
 
 const GraphDisplay: React.FC<GraphDisplayProps> = ({
@@ -43,7 +45,9 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     playModeState,
     setPlayModeState,
     selectedCompetitivePair,
-    selectedPathIndex
+    selectedPathIndex,
+    manualSelectionTarget,
+    onManualSetNodeToggle
 }) => {
     const svgRef = useRef<SVGSVGElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
@@ -55,6 +59,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         position: { x: number; y: number };
         actions: ContextMenuAction[];
     }>({ isOpen: false, position: { x: 0, y: 0 }, actions: [] });
+    const isCompetitiveLikeMode = analysisMode === 'competitive' || analysisMode === 'manualDisjoint';
 
     // Build neighbors cache for play mode
     const neighborsCache = useMemo(() => {
@@ -72,7 +77,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
 
     // Check if game is over
     const isGameOver = useMemo(() => {
-        if (!playModeState?.isActive || !gameState || analysisMode !== 'competitive') {
+        if (!playModeState?.isActive || !gameState || !isCompetitiveLikeMode) {
             return false;
         }
 
@@ -101,11 +106,11 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         }
         
         return allColored;
-    }, [playModeState, gameState, graph, analysisMode]);
+    }, [playModeState, gameState, graph, isCompetitiveLikeMode]);
 
     // Calculate current player and possible moves for play mode
     const playModeInfo = useMemo(() => {
-        if (!playModeState?.isActive || !gameState || analysisMode !== 'competitive' || isGameOver) {
+        if (!playModeState?.isActive || !gameState || !isCompetitiveLikeMode || isGameOver) {
             return null;
         }
 
@@ -137,7 +142,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             possibleTargets,
             hasNoMoves: actualMoves.length === 0
         };
-    }, [playModeState, gameState, graph, neighborsCache, analysisMode, isGameOver]);
+    }, [playModeState, gameState, graph, neighborsCache, isCompetitiveLikeMode, isGameOver]);
 
     // Handle starting play mode
     const handleStartPlayMode = useCallback(() => {
@@ -222,11 +227,17 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                 return '#fbbf24'; // yellow-400 for possible moves
             }
 
-            if (analysisMode === 'competitive' && gameState) {
+            if (isCompetitiveLikeMode && gameState) {
                 const color = gameState.get(d.id);
                 if (color === 'blue') return '#2563eb'; // blue-600
                 if (color === 'red') return '#dc2626'; // red-600
                 return '#e5e7eb'; // uncolored: gray-200
+            }
+
+            if (analysisMode === 'manualDisjoint') {
+                if (initialBlue.has(d.id)) return '#2563eb';
+                if (initialRed.has(d.id)) return '#dc2626';
+                return '#e5e7eb';
             }
 
             // Standard mode coloring
@@ -245,7 +256,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             if (playModeState?.isActive && playModeInfo?.possibleTargets.has(d.id) && !isGameOver) {
                 return true;
             }
-            if (analysisMode === 'competitive') {
+            if (isCompetitiveLikeMode) {
                 return initialBlue.has(d.id) || initialRed.has(d.id);
             }
             return !isAnimating && highlightedNodes.has(d.id);
@@ -253,7 +264,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
 
         circles.classed("animate-pulse-strong", pulseFunction);
         circles.transition().duration(200).attr("fill", fillFunction);
-    }, [coloredNodes, highlightedNodes, isAnimating, edgeStartNode, graph, analysisMode, gameState, initialBlue, initialRed, selectionsRef, playModeState, playModeInfo, isGameOver]);
+    }, [coloredNodes, highlightedNodes, isAnimating, edgeStartNode, graph, analysisMode, gameState, initialBlue, initialRed, selectionsRef, playModeState, playModeInfo, isGameOver, isCompetitiveLikeMode]);
 
     const handleZoomIn = () => {
         const { svg, zoomHandler } = selectionsRef.current;
@@ -327,12 +338,22 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                 nodeElements.on('click', null);
                 nodeElements.style('cursor', null);
             };
+        } else if (analysisMode === 'manualDisjoint') {
+            nodeElements.on('click', (event: MouseEvent, d: SimulationNode) => {
+                event.stopPropagation();
+                onManualSetNodeToggle(d.id);
+            });
+            nodeElements.style('cursor', 'pointer');
+            return () => {
+                nodeElements.on('click', null);
+                nodeElements.style('cursor', null);
+            };
         } else if (playModeState?.isActive) {
             // Disable clicks when game is over
             nodeElements.on('click', null);
             nodeElements.style('cursor', 'default');
         }
-    }, [playModeState, playModeInfo, handleMakeMove, selectionsRef, isGameOver]);
+    }, [playModeState, playModeInfo, handleMakeMove, selectionsRef, isGameOver, analysisMode, onManualSetNodeToggle, manualSelectionTarget]);
 
     // Setup right-click context menu on nodes
     useEffect(() => {
@@ -405,7 +426,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             ></div>
             <div className="absolute top-2 right-2 flex flex-col space-y-2">
                 {/* Play Mode Button - only show in competitive mode when disjoint set is selected */}
-                {analysisMode === 'competitive' && selectedCompetitivePair && !playModeState?.isActive && (
+                {isCompetitiveLikeMode && selectedCompetitivePair && !playModeState?.isActive && (
                     <button
                         onClick={handleStartPlayMode}
                         className="p-2 bg-yellow-500/90 dark:bg-yellow-600/90 backdrop-blur-sm rounded-md shadow-md hover:bg-yellow-500 dark:hover:bg-yellow-600 transition text-white"

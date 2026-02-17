@@ -46,7 +46,7 @@ interface ResultsDisplayProps {
 }
 
 const ResultsDisplay: React.FC<ResultsDisplayProps> = (props) => {
-    if (props.analysisMode === 'competitive') {
+    if (props.analysisMode === 'competitive' || props.analysisMode === 'manualDisjoint') {
         return <CompetitiveDisplay {...props} />;
     }
     return <StandardDisplay {...props} />;
