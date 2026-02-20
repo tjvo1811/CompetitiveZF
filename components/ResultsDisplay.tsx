@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { CalculationResult, CompetitiveCalculationResult, AnalysisMode, GameState } from '../types';
-import { PlayIcon, PauseIcon, RewindIcon, InfoIcon, ChevronLeftIcon, ChevronRightIcon, RotateCcwIcon, ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from './IconComponents';
+import { PlayIcon, PauseIcon, RewindIcon, InfoIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, SearchIcon, XIcon } from './IconComponents';
 
 // Animation variants
 const containerVariants = {
@@ -66,12 +66,8 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
 }) => {
     const intervalRef = useRef<number | null>(null);
     const [isInfoExpanded, setIsInfoExpanded] = React.useState(false);
-    const [isPathsExpanded, setIsPathsExpanded] = React.useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [internalSelectedPathIndex, setInternalSelectedPathIndex] = useState(0);
-    const [expandedPairs, setExpandedPairs] = useState<Set<number>>(new Set());
-    const [expandAll, setExpandAll] = useState(false);
-    const [pairPathSelections, setPairPathSelections] = useState<Map<number, number>>(new Map());
     const [competitiveSubTab, setCompetitiveSubTab] = useState<'complete' | 'incomplete'>('complete');
     
     // Use external path index if provided, otherwise use internal state
@@ -140,58 +136,10 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
 
     const selectedPair = competitiveResults?.results[selectedCompetitivePairIndex];
 
-    // Reset path index when pair changes
+    // Reset path index when pair changes (play mode uses selected pair's default path)
     useEffect(() => {
-        const pairPathIndex = pairPathSelections.get(selectedCompetitivePairIndex);
-        if (pairPathIndex !== undefined) {
-            setSelectedPathIndex(pairPathIndex);
-        } else {
-            setSelectedPathIndex(0);
-        }
+        setSelectedPathIndex(0);
     }, [selectedCompetitivePairIndex]);
-
-    // Update expand all state
-    useEffect(() => {
-        if (expandAll && competitiveResults) {
-            const allIndices = new Set(competitiveResults.results.map((_, i) => i));
-            setExpandedPairs(allIndices);
-        } else if (!expandAll && expandedPairs.size === competitiveResults?.results.length) {
-            // Only clear if all were expanded (user clicked collapse all)
-            setExpandedPairs(new Set());
-        }
-    }, [expandAll, competitiveResults]);
-
-    const togglePairExpansion = (index: number) => {
-        setExpandedPairs(prev => {
-            const newSet = new Set(prev);
-            if (newSet.has(index)) {
-                newSet.delete(index);
-                // If collapsing and all were expanded, turn off expand all
-                if (expandAll && newSet.size < (competitiveResults?.results.length ?? 0)) {
-                    setExpandAll(false);
-                }
-            } else {
-                newSet.add(index);
-                // If all pairs are now expanded, turn on expand all
-                if (newSet.size === (competitiveResults?.results.length ?? 0)) {
-                    setExpandAll(true);
-                }
-            }
-            return newSet;
-        });
-    };
-
-    const handlePairPathChange = (pairIndex: number, pathIndex: number) => {
-        setPairPathSelections(prev => {
-            const newMap = new Map(prev);
-            newMap.set(pairIndex, pathIndex);
-            return newMap;
-        });
-        // Always update the main path selection if this pair is selected
-        if (pairIndex === selectedCompetitivePairIndex) {
-            setSelectedPathIndex(pathIndex);
-        }
-    };
 
     // Get the currently selected path
     const selectedPath = useMemo(() => {
@@ -245,13 +193,6 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
         });
     };
 
-    const handlePathChange = (newPathIndex: number) => {
-        setSelectedPathIndex(newPathIndex);
-        handlePairPathChange(selectedCompetitivePairIndex, newPathIndex);
-        // Reset animation when path changes
-        setCompetitiveAnimationState!(prev => prev ? { ...prev, isPlaying: false, currentStep: 0 } : null);
-    };
-
     const countColors = (state: GameState | null) => {
         if (!state) return { blue: 0, red: 0 };
         let blue = 0;
@@ -284,18 +225,6 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     }
 
     const totalSteps = currentHistory.length > 0 ? currentHistory.length - 1 : 0;
-    const allAvailablePaths = selectedPair?.allPaths && selectedPair.allPaths.length > 0 
-        ? selectedPair.allPaths 
-        : (selectedPair?.history ? [{
-            pathId: 'Path 1',
-            history: selectedPair.history,
-            choices: [],
-            fillsGraph: false
-        }] : []);
-    // Filter the selected pair's paths by the active sub-tab
-    const availablePaths = allAvailablePaths.filter(p => 
-        competitiveSubTab === 'complete' ? p.fillsGraph : !p.fillsGraph
-    );
 
     return (
         <motion.div
@@ -431,12 +360,6 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                             ? `Found ${filteredPairs.length} of ${subTabCounts[competitiveSubTab]} Disjoint Pair(s)`
                             : `Found ${subTabCounts[competitiveSubTab]} Disjoint Pair(s)`}
                     </h3>
-                    <button
-                        onClick={() => setExpandAll(!expandAll)}
-                        className="text-xs px-2 py-1 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
-                    >
-                        {expandAll ? 'Collapse All' : 'Expand All'}
-                    </button>
                 </div>
                 <div className="mb-2 relative">
                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -459,7 +382,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                         </button>
                     )}
                 </div>
-                <div className={`${expandAll ? 'max-h-[600px]' : 'max-h-32'} overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2`}>
+                <div className="max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2">
                     {filteredPairs.length === 0 ? (
                         <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">
                             {searchQuery.trim()
@@ -471,19 +394,6 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                     ) : (
                         filteredPairs.map((pair, i) => {
                             const originalIndex = pair.originalIndex ?? i;
-                            const isExpanded = expandedPairs.has(originalIndex);
-                            // pair.allPaths is already filtered by sub-tab (from filteredPairs)
-                            const availablePaths = pair.allPaths && pair.allPaths.length > 0 
-                                ? pair.allPaths 
-                                : (pair.history ? [{
-                                    pathId: 'Path 1',
-                                    history: pair.history,
-                                    choices: [],
-                                    fillsGraph: false
-                                }] : []);
-                            // Look up original path indices in the full allPaths array for selection mapping
-                            const fullPaths = competitiveResults!.results[originalIndex]?.allPaths || [];
-                            const selectedPathForPair = pairPathSelections.get(originalIndex) ?? 0;
                             
                             return (
                                 <div 
@@ -512,162 +422,13 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                             <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
                                             <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${pair.setRed.join(', ')} }`}</span>
                                         </motion.button>
-                                        {availablePaths.length > 1 && (
-                                            <button
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    togglePairExpansion(originalIndex);
-                                                }}
-                                                className="p-2 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
-                                                aria-label={isExpanded ? 'Collapse paths' : 'Expand paths'}
-                                            >
-                                                {isExpanded ? (
-                                                    <ChevronUpIcon className="h-4 w-4" />
-                                                ) : (
-                                                    <ChevronDownIcon className="h-4 w-4" />
-                                                )}
-                                            </button>
-                                        )}
                                     </div>
-                                    <AnimatePresence>
-                                        {isExpanded && availablePaths.length > 1 && (
-                                            <motion.div
-                                                initial={{ opacity: 0, height: 0 }}
-                                                animate={{ opacity: 1, height: 'auto' }}
-                                                exit={{ opacity: 0, height: 0 }}
-                                                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 ml-0"
-                                                onClick={(e) => {
-                                                    // Allow clicks to pass through to buttons
-                                                    e.stopPropagation();
-                                                }}
-                                                onMouseDown={(e) => {
-                                                    // Prevent parent from capturing mousedown
-                                                    e.stopPropagation();
-                                                }}
-                                            >
-                                                {availablePaths.map((path, pathIdx) => {
-                                                    // Map filtered path index back to original index in the full allPaths array
-                                                    const originalPathIdx = fullPaths.findIndex(p => p.pathId === path.pathId);
-                                                    const effectivePathIdx = originalPathIdx >= 0 ? originalPathIdx : pathIdx;
-                                                    const isPathSelected = originalIndex === selectedCompetitivePairIndex && effectivePathIdx === selectedPathIndex;
-                                                    return (
-                                                        <motion.button
-                                                            key={path.pathId}
-                                                            initial={{ opacity: 0, scale: 0.9 }}
-                                                            animate={{ opacity: 1, scale: 1 }}
-                                                            exit={{ opacity: 0, scale: 0.9 }}
-                                                            transition={{ delay: pathIdx * 0.05 }}
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                handlePairPathChange(originalIndex, effectivePathIdx);
-                                                                // Only select the pair if it's not already selected
-                                                                if (originalIndex !== selectedCompetitivePairIndex) {
-                                                                    onSelectCompetitivePair(originalIndex);
-                                                                }
-                                                            }}
-                                                            whileHover={{ scale: 1.02 }}
-                                                            whileTap={{ scale: 0.98 }}
-                                                            className={`relative text-left text-sm font-mono p-2 rounded-md transition-all duration-150 border-2 cursor-pointer z-10 ${
-                                                                isPathSelected
-                                                                    ? 'bg-red-100 dark:bg-red-900/30 border-red-500 shadow-md'
-                                                                    : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30 shadow-sm'
-                                                            }`}
-                                                            type="button"
-                                                        >
-                                                            <span className="text-xs text-slate-500 dark:text-slate-400 font-normal absolute top-1 right-2 pointer-events-none">
-                                                                {path.pathId}
-                                                            </span>
-                                                            <div className="pr-12 pointer-events-none">
-                                                                <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${pair.setBlue.join(', ')} }`}</span>
-                                                                <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
-                                                                <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${pair.setRed.join(', ')} }`}</span>
-                                                            </div>
-                                                        </motion.button>
-                                                    );
-                                                })}
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
                                 </div>
                             );
                         })
                     )}
                 </div>
             </motion.div>
-
-            {/* Path Selection for Selected Pair (if not expanded in list) - Show as visual buttons */}
-            {availablePaths.length > 1 && !expandedPairs.has(selectedCompetitivePairIndex) && (
-                <motion.div
-                    variants={itemVariants}
-                    className="space-y-2"
-                >
-                    <button
-                        onClick={() => setIsPathsExpanded(!isPathsExpanded)}
-                        className="flex items-center justify-between w-full text-left p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                    >
-                        <h4 className="text-sm font-semibold text-slate-600 dark:text-slate-400">
-                            Available Paths:
-                        </h4>
-                        <motion.div
-                            animate={{ rotate: isPathsExpanded ? 180 : 0 }}
-                            className="ml-2 flex-shrink-0"
-                        >
-                            <ChevronDownIcon className="h-5 w-5 text-slate-400" />
-                        </motion.div>
-                    </button>
-                    <AnimatePresence>
-                        {isPathsExpanded && (
-                            <motion.div
-                                initial={{ opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: 'auto' }}
-                                exit={{ opacity: 0, height: 0 }}
-                                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"
-                            >
-                                {availablePaths.map((path, pathIdx) => {
-                                    // Map filtered path index back to original index in the full allPaths array
-                                    const originalPathIdx = allAvailablePaths.findIndex(p => p.pathId === path.pathId);
-                                    const effectivePathIdx = originalPathIdx >= 0 ? originalPathIdx : pathIdx;
-                                    const isPathSelected = effectivePathIdx === selectedPathIndex;
-                                    return (
-                                        <motion.button
-                                            key={path.pathId}
-                                            initial={{ opacity: 0, scale: 0.9 }}
-                                            animate={{ opacity: 1, scale: 1 }}
-                                            transition={{ delay: pathIdx * 0.05 }}
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                handlePathChange(effectivePathIdx);
-                                            }}
-                                            onMouseDown={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                            }}
-                                            whileHover={{ scale: 1.02 }}
-                                            whileTap={{ scale: 0.98 }}
-                                            className={`relative text-left text-sm font-mono p-2 rounded-md transition-all duration-150 border-2 cursor-pointer z-10 ${
-                                                isPathSelected
-                                                    ? 'bg-red-100 dark:bg-red-900/30 border-red-500 shadow-md'
-                                                    : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30 shadow-sm'
-                                            }`}
-                                            type="button"
-                                        >
-                                            <span className="text-xs text-slate-500 dark:text-slate-400 font-normal absolute top-1 right-2 pointer-events-none">
-                                                {path.pathId}
-                                            </span>
-                                            <div className="pr-12 pointer-events-none">
-                                                <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${selectedPair?.setBlue.join(', ') || ''} }`}</span>
-                                                <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
-                                                <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${selectedPair?.setRed.join(', ') || ''} }`}</span>
-                                            </div>
-                                        </motion.button>
-                                    );
-                                })}
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-                </motion.div>
-            )}
 
             <AnimatePresence>
                 {totalSteps > 0 && (
