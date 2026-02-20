@@ -442,22 +442,40 @@ export function analyzeManualCompetitivePropagation(graph: Graph, setBlue: strin
         throw new Error("Red set is not a valid zero-forcing set for this graph.");
     }
 
-    const history = runCompetitiveSimulation(graph, normalizedBlue, normalizedRed);
-    const finalState = history[history.length - 1];
-    const fillsGraph = !graph.nodes.some(node => !finalState?.has(node.id));
+    const historyFillsGraph = (history: GameState[]): boolean => {
+        if (history.length === 0) return false;
+        const finalState = history[history.length - 1];
+        return !graph.nodes.some(node => !finalState?.has(node.id));
+    };
+
+    const history1 = runCompetitiveSimulation(graph, normalizedBlue, normalizedRed);
+    const history2 = runCompetitiveSimulation(graph, normalizedRed, normalizedBlue);
 
     return {
-        results: [{
-            setBlue: normalizedBlue,
-            setRed: normalizedRed,
-            history,
-            allPaths: [{
-                pathId: 'Path 1',
-                history,
-                choices: [],
-                fillsGraph
-            }]
-        }]
+        results: [
+            {
+                setBlue: normalizedBlue,
+                setRed: normalizedRed,
+                history: history1,
+                allPaths: [{
+                    pathId: 'Path 1',
+                    history: history1,
+                    choices: [],
+                    fillsGraph: historyFillsGraph(history1)
+                }]
+            },
+            {
+                setBlue: normalizedRed,
+                setRed: normalizedBlue,
+                history: history2,
+                allPaths: [{
+                    pathId: 'Path 1',
+                    history: history2,
+                    choices: [],
+                    fillsGraph: historyFillsGraph(history2)
+                }]
+            }
+        ]
     };
 }
 
