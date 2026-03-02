@@ -69,6 +69,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     const [searchQuery, setSearchQuery] = useState('');
     const [internalSelectedPathIndex, setInternalSelectedPathIndex] = useState(0);
     const [competitiveSubTab, setCompetitiveSubTab] = useState<'complete' | 'incomplete'>('complete');
+    const [showReversalsOnly, setShowReversalsOnly] = useState(false);
     
     // Use external path index if provided, otherwise use internal state
     const selectedPathIndex = externalSelectedPathIndex !== undefined ? externalSelectedPathIndex : internalSelectedPathIndex;
@@ -78,6 +79,12 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     useEffect(() => {
         setSearchQuery('');
         setCompetitiveSubTab('complete');
+        setShowReversalsOnly(false);
+    }, [competitiveResults]);
+
+    const mutualReversalCount = useMemo(() => {
+        if (!competitiveResults) return 0;
+        return competitiveResults.results.filter(pair => pair.isMutualReversal).length;
     }, [competitiveResults]);
 
     // Compute sub-tab counts (before search filtering) for badge display
@@ -112,18 +119,33 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
             })
             .filter(pair => pair.allPaths.length > 0);
 
+        const reversalFiltered = showReversalsOnly
+            ? tabFiltered.filter(pair => pair.isMutualReversal === true)
+            : tabFiltered;
+
         // Step 2: Apply search query
         const query = searchQuery.trim().toLowerCase();
-        if (!query) return tabFiltered;
+        if (!query) return reversalFiltered;
 
         const searchNodes = query.split(/[\s,]+/).filter(n => n.length > 0);
-        if (searchNodes.length === 0) return tabFiltered;
+        if (searchNodes.length === 0) return reversalFiltered;
 
-        return tabFiltered.filter(pair => {
+        return reversalFiltered.filter(pair => {
             const allNodes = [...pair.setBlue, ...pair.setRed].map(n => n.toLowerCase());
             return searchNodes.every(searchNode => allNodes.includes(searchNode));
         });
-    }, [competitiveResults, searchQuery, competitiveSubTab]);
+    }, [competitiveResults, searchQuery, competitiveSubTab, showReversalsOnly]);
+
+    const visiblePairCountBeforeSearch = useMemo(() => {
+        if (!competitiveResults) return 0;
+        const isComplete = competitiveSubTab === 'complete';
+        const countAfterTab = competitiveResults.results.filter(pair => {
+            const paths = pair.allPaths && pair.allPaths.length > 0 ? pair.allPaths : [];
+            return paths.some(p => (isComplete ? p.fillsGraph : !p.fillsGraph));
+        });
+        if (!showReversalsOnly) return countAfterTab.length;
+        return countAfterTab.filter(pair => pair.isMutualReversal === true).length;
+    }, [competitiveResults, competitiveSubTab, showReversalsOnly]);
 
     // Auto-select first visible pair when switching sub-tabs if current selection is not visible
     useEffect(() => {
@@ -315,6 +337,30 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 </div>
             </motion.div>
 
+            <motion.div variants={itemVariants} className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+                <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Mutual Reversals Only</span>
+                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">
+                        {mutualReversalCount}
+                    </span>
+                </div>
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showReversalsOnly}
+                    onClick={() => setShowReversalsOnly(prev => !prev)}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                        showReversalsOnly ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'
+                    }`}
+                >
+                    <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                            showReversalsOnly ? 'translate-x-5' : 'translate-x-1'
+                        }`}
+                    />
+                </button>
+            </motion.div>
+
             {/* Complete / Incomplete sub-tabs */}
             <motion.div variants={itemVariants} className="flex rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
                 <button
@@ -357,8 +403,8 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 <div className="flex items-center justify-between mb-2">
                     <h3 className="font-semibold text-slate-600 dark:text-slate-400">
                         {searchQuery.trim()
-                            ? `Found ${filteredPairs.length} of ${subTabCounts[competitiveSubTab]} Disjoint Pair(s)`
-                            : `Found ${subTabCounts[competitiveSubTab]} Disjoint Pair(s)`}
+                            ? `Found ${filteredPairs.length} of ${visiblePairCountBeforeSearch} Disjoint Pair(s)`
+                            : `Found ${visiblePairCountBeforeSearch} Disjoint Pair(s)`}
                     </h3>
                 </div>
                 <div className="mb-2 relative">
@@ -387,6 +433,8 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                         <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">
                             {searchQuery.trim()
                                 ? 'No pairs match your search'
+                                : showReversalsOnly
+                                    ? 'No mutual reversal pairs for this tab'
                                 : competitiveSubTab === 'complete'
                                     ? 'No pairs with complete graph coverage'
                                     : 'No pairs with incomplete graph coverage'}

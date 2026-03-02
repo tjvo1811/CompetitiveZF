@@ -49,6 +49,95 @@ function getPropagationHistory(graph: Graph, initialSet: Set<string>): { colored
     return { coloredAll: blackNodes.size === graph.nodes.length, history };
 }
 
+function computePropagatingReversal(graph: Graph, initialSet: Set<string>): Set<string> {
+    const blackNodes = new Set(initialSet);
+    const forcedChild = new Map<string, string>(); // forcer -> forced node
+
+    if (graph.nodes.length === 0 || initialSet.size === 0) {
+        return new Set(initialSet);
+    }
+
+    for (let step = 0; step < graph.nodes.length; step++) {
+        const candidates: Array<{ forcer: string; target: string }> = [];
+        const currentBlackNodes = [...blackNodes].sort((a, b) => a.localeCompare(b));
+
+        for (const blackNode of currentBlackNodes) {
+            if (forcedChild.has(blackNode)) continue;
+
+            const neighbors = getNeighbors(graph, blackNode);
+            const whiteNeighbors = [...neighbors]
+                .filter(n => !blackNodes.has(n))
+                .sort((a, b) => a.localeCompare(b));
+
+            if (whiteNeighbors.length === 1) {
+                candidates.push({ forcer: blackNode, target: whiteNeighbors[0] });
+            }
+        }
+
+        if (candidates.length === 0) {
+            break;
+        }
+
+        // Canonical tie-breaker: for a shared target, alphabetically-first forcer wins.
+        const winnerByTarget = new Map<string, string>();
+        for (const { forcer, target } of candidates.sort((a, b) => {
+            const targetCmp = a.target.localeCompare(b.target);
+            return targetCmp !== 0 ? targetCmp : a.forcer.localeCompare(b.forcer);
+        })) {
+            if (!winnerByTarget.has(target)) {
+                winnerByTarget.set(target, forcer);
+            }
+        }
+
+        const newlyForced = new Set<string>();
+        for (const [target, winnerForcer] of winnerByTarget.entries()) {
+            forcedChild.set(winnerForcer, target);
+            newlyForced.add(target);
+        }
+
+        if (newlyForced.size === 0) {
+            break;
+        }
+
+        for (const nodeId of newlyForced) {
+            blackNodes.add(nodeId);
+        }
+
+        if (blackNodes.size === graph.nodes.length) {
+            break;
+        }
+    }
+
+    const reversal = new Set<string>();
+    for (const start of initialSet) {
+        let current = start;
+        const seen = new Set<string>([current]);
+        while (forcedChild.has(current)) {
+            const next = forcedChild.get(current)!;
+            if (seen.has(next)) break;
+            seen.add(next);
+            current = next;
+        }
+        reversal.add(current);
+    }
+
+    return reversal;
+}
+
+function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
+    if (a.size !== b.size) return false;
+    for (const item of a) {
+        if (!b.has(item)) return false;
+    }
+    return true;
+}
+
+function areMutualReversals(graph: Graph, setA: string[], setB: string[]): boolean {
+    const revA = computePropagatingReversal(graph, new Set(setA));
+    const revB = computePropagatingReversal(graph, new Set(setB));
+    return setsEqual(revA, new Set(setB)) && setsEqual(revB, new Set(setA));
+}
+
 function* getCombinations<T,>(arr: T[], k: number): Generator<T[]> {
     if (k === 0) {
         yield [];
@@ -361,6 +450,7 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
                 if (intersection.size === 0) {
                     const sortedA = [...setA_nodes].sort();
                     const sortedB = [...setB_nodes].sort();
+                    const isMutualRev = areMutualReversals(graph, sortedA, sortedB);
 
                     const historyFillsGraph = (history: GameState[]): boolean => {
                         if (history.length === 0) return false;
@@ -374,6 +464,7 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
                         setBlue: sortedA, 
                         setRed: sortedB, 
                         history: history1,
+                        isMutualReversal: isMutualRev,
                         allPaths: [{
                             pathId: 'Path 1',
                             history: history1,
@@ -388,6 +479,7 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
                         setBlue: sortedB, 
                         setRed: sortedA, 
                         history: history2,
+                        isMutualReversal: isMutualRev,
                         allPaths: [{
                             pathId: 'Path 1',
                             history: history2,
@@ -450,6 +542,7 @@ export function analyzeManualCompetitivePropagation(graph: Graph, setBlue: strin
 
     const history1 = runCompetitiveSimulation(graph, normalizedBlue, normalizedRed);
     const history2 = runCompetitiveSimulation(graph, normalizedRed, normalizedBlue);
+    const isMutualRev = areMutualReversals(graph, normalizedBlue, normalizedRed);
 
     return {
         results: [
@@ -457,6 +550,7 @@ export function analyzeManualCompetitivePropagation(graph: Graph, setBlue: strin
                 setBlue: normalizedBlue,
                 setRed: normalizedRed,
                 history: history1,
+                isMutualReversal: isMutualRev,
                 allPaths: [{
                     pathId: 'Path 1',
                     history: history1,
@@ -468,6 +562,7 @@ export function analyzeManualCompetitivePropagation(graph: Graph, setBlue: strin
                 setBlue: normalizedRed,
                 setRed: normalizedBlue,
                 history: history2,
+                isMutualReversal: isMutualRev,
                 allPaths: [{
                     pathId: 'Path 1',
                     history: history2,
