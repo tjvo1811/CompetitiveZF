@@ -47,6 +47,12 @@ interface ResultsDisplayProps {
 
 function getCompetitiveModeContent(analysisMode: AnalysisMode) {
     switch (analysisMode) {
+        case 'simultaneousCompetitive':
+            return {
+                title: 'Simultaneous Competitive Analysis',
+                pairLabel: 'Simultaneous Pair(s)',
+                emptyStateMessage: 'No disjoint efficient sets found for simultaneous competitive propagation.',
+            };
         case 'competitiveBalanced':
             return {
                 title: 'Balanced Competitive Analysis',
@@ -76,7 +82,7 @@ function getCompetitiveModeContent(analysisMode: AnalysisMode) {
 }
 
 const ResultsDisplay: React.FC<ResultsDisplayProps> = (props) => {
-    if (props.analysisMode === 'competitive' || props.analysisMode === 'competitiveBalanced' || props.analysisMode === 'manualDisjoint' || props.analysisMode === 'manualBalanced') {
+    if (props.analysisMode === 'competitive' || props.analysisMode === 'simultaneousCompetitive' || props.analysisMode === 'competitiveBalanced' || props.analysisMode === 'manualDisjoint' || props.analysisMode === 'manualBalanced') {
         return <CompetitiveDisplay {...props} />;
     }
     return <StandardDisplay {...props} />;
@@ -106,6 +112,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     const selectedPathIndex = externalSelectedPathIndex !== undefined ? externalSelectedPathIndex : internalSelectedPathIndex;
     const setSelectedPathIndex = onSelectPath || setInternalSelectedPathIndex;
     const { title, pairLabel, emptyStateMessage } = getCompetitiveModeContent(analysisMode);
+    const isSimultaneousMode = analysisMode === 'simultaneousCompetitive';
 
     // Clear search and reset sub-tab when results change
     useEffect(() => {
@@ -248,19 +255,21 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     };
 
     const countColors = (state: GameState | null) => {
-        if (!state) return { blue: 0, red: 0 };
+        if (!state) return { blue: 0, red: 0, purple: 0 };
         let blue = 0;
         let red = 0;
+        let purple = 0;
         for (const color of state.values()) {
             if (color === 'blue') blue++;
             if (color === 'red') red++;
+            if (color === 'purple') purple++;
         }
-        return { blue, red };
+        return { blue, red, purple };
     };
 
     const nodeCounts = useMemo(() => countColors(gameState), [gameState]);
     const finalCounts = useMemo(() => {
-        if (!currentHistory.length) return { blue: 0, red: 0 };
+        if (!currentHistory.length) return { blue: 0, red: 0, purple: 0 };
         const finalState = currentHistory[currentHistory.length - 1] ?? null;
         return countColors(finalState);
     }, [currentHistory]);
@@ -289,7 +298,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
         >
             <motion.h2 variants={itemVariants} className="text-lg font-semibold text-slate-700 dark:text-slate-300">{title}</motion.h2>
 
-            <motion.div variants={itemVariants} className="grid grid-cols-2 gap-4 text-center">
+            <motion.div variants={itemVariants} className={`grid ${isSimultaneousMode ? 'grid-cols-3' : 'grid-cols-2'} gap-4 text-center`}>
                 <motion.div
                     variants={statsVariants}
                     className="bg-blue-100 dark:bg-blue-900/30 p-3 rounded-lg"
@@ -322,6 +331,24 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                     <p className="mt-1 text-xs text-red-600/80 dark:text-red-300/80">Final</p>
                     <p className="text-lg font-semibold text-red-700 dark:text-red-200">{finalCounts.red}</p>
                 </motion.div>
+                {isSimultaneousMode && (
+                    <motion.div
+                        variants={statsVariants}
+                        className="bg-purple-100 dark:bg-purple-900/30 p-3 rounded-lg"
+                    >
+                        <p className="text-sm font-medium text-purple-600 dark:text-purple-400">Purple</p>
+                        <motion.p
+                            key={`purple-${nodeCounts.purple}`}
+                            initial={{ scale: 1.2, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            className="text-2xl font-bold text-purple-700 dark:text-purple-300"
+                        >
+                            {nodeCounts.purple}
+                        </motion.p>
+                        <p className="mt-1 text-xs text-purple-600/80 dark:text-purple-300/80">Final</p>
+                        <p className="text-lg font-semibold text-purple-700 dark:text-purple-200">{finalCounts.purple}</p>
+                    </motion.div>
+                )}
             </motion.div>
 
             <motion.div
@@ -344,7 +371,9 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-sm text-slate-700 dark:text-slate-300"
                                     >
-                                        A player's turn has two move types. First, a <span className="font-semibold">forcing move</span> colors a node's only uncolored neighbor, but only if all other neighbors are the same color. If no forcing move is made, a <span className="font-semibold">majority vote</span> colors uncolored nodes (no tie-breakers) or flips opponent nodes.
+                                        {isSimultaneousMode
+                                            ? <>Each round, Blue and Red apply every valid <span className="font-semibold">zero force</span> at the same time. If both colors validly force the same uncolored node, neighbor support decides the winner; ties create <span className="font-semibold">purple</span>, which cannot force but counts as support for both colors.</>
+                                            : <>A player's turn has two move types. First, a <span className="font-semibold">forcing move</span> colors a node's only uncolored neighbor, but only if all other neighbors are the same color. If no forcing move is made, a <span className="font-semibold">majority vote</span> colors uncolored nodes (no tie-breakers) or flips opponent nodes.</>}
                                     </motion.p>
                                 ) : (
                                     <motion.p
@@ -354,7 +383,9 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-sm text-slate-700 dark:text-slate-300"
                                     >
-                                        A player's turn has two move types: <span className="font-semibold">Forcing Move</span> or <span className="font-semibold">Majority Vote</span>.
+                                        {isSimultaneousMode
+                                            ? <>Each round resolves simultaneous <span className="font-semibold">zero forces</span>; ties on uncolored nodes become <span className="font-semibold">purple</span>.</>
+                                            : <>A player's turn has two move types: <span className="font-semibold">Forcing Move</span> or <span className="font-semibold">Majority Vote</span>.</>}
                                     </motion.p>
                                 )}
                             </AnimatePresence>
@@ -369,29 +400,31 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 </div>
             </motion.div>
 
-            <motion.div variants={itemVariants} className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
-                <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Mutual Reversals Only</span>
-                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">
-                        {mutualReversalCount}
-                    </span>
-                </div>
-                <button
-                    type="button"
-                    role="switch"
-                    aria-checked={showReversalsOnly}
-                    onClick={() => setShowReversalsOnly(prev => !prev)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                        showReversalsOnly ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'
-                    }`}
-                >
-                    <span
-                        className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                            showReversalsOnly ? 'translate-x-5' : 'translate-x-1'
+            {!isSimultaneousMode && (
+                <motion.div variants={itemVariants} className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+                    <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Mutual Reversals Only</span>
+                        <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">
+                            {mutualReversalCount}
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={showReversalsOnly}
+                        onClick={() => setShowReversalsOnly(prev => !prev)}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                            showReversalsOnly ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'
                         }`}
-                    />
-                </button>
-            </motion.div>
+                    >
+                        <span
+                            className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                                showReversalsOnly ? 'translate-x-5' : 'translate-x-1'
+                            }`}
+                        />
+                    </button>
+                </motion.div>
+            )}
 
             {/* Complete / Incomplete sub-tabs */}
             <motion.div variants={itemVariants} className="flex rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">

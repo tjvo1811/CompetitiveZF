@@ -36,6 +36,7 @@ export type AnalysisMode =
     | 'minimumSet'
     | 'minimumTime'
     | 'competitive'
+    | 'simultaneousCompetitive'
     | 'competitiveBalanced'
     | 'manualDisjoint'
     | 'manualBalanced';
@@ -61,6 +62,6 @@ export interface CompetitiveCalculationResult {
     results: CompetitiveResultDetail[];
 }
 
-export type NodeColor = 'blue' | 'red';
+export type NodeColor = 'blue' | 'red' | 'purple';
 
 export type GameState = Map<string, NodeColor>;

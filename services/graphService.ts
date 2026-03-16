@@ -1,5 +1,7 @@
 import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, CompetitiveResultDetail, GameState, NodeColor } from '../types';
 
+type ActiveCompetitiveColor = Exclude<NodeColor, 'purple'>;
+
 function getNeighbors(graph: Graph, nodeId: string): Set<string> {
     const neighbors = new Set<string>();
     for (const edge of graph.edges) {
@@ -10,6 +12,14 @@ function getNeighbors(graph: Graph, nodeId: string): Set<string> {
         }
     }
     return neighbors;
+}
+
+function createNeighborsCache(graph: Graph): Map<string, Set<string>> {
+    const neighborsCache = new Map<string, Set<string>>();
+    graph.nodes.forEach(node => {
+        neighborsCache.set(node.id, getNeighbors(graph, node.id));
+    });
+    return neighborsCache;
 }
 
 function getPropagationHistory(graph: Graph, initialSet: Set<string>): { coloredAll: boolean; history: string[][] } {
@@ -260,7 +270,7 @@ function findEfficientSets(graph: Graph): string[][] {
 }
 
 // Helper function to get all possible moves for a player in a given game state
-export function getAllPossibleMoves(playerColor: NodeColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): Array<{ nextState: GameState, reason: string, move: string }> {
+export function getAllPossibleMoves(playerColor: ActiveCompetitiveColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): Array<{ nextState: GameState, reason: string, move: string }> {
     // Step 1: Find all potential zero-forcing targets
     // Zero-forcing rule: A node can force a neighbor if ALL neighbors except one are colored
     // The target can be uncolored or opponent-colored
@@ -357,7 +367,7 @@ export function getAllPossibleMoves(playerColor: NodeColor, currentGameState: Ga
 }
 
 // Helper function for a single turn in the competitive simulation (kept for backward compatibility)
-function takeTurn(playerColor: NodeColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): { nextState: GameState, reason: string } | null {
+function takeTurn(playerColor: ActiveCompetitiveColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): { nextState: GameState, reason: string } | null {
     const moves = getAllPossibleMoves(playerColor, currentGameState, graph, neighborsCache);
     if (moves.length === 0 || (moves.length === 1 && moves[0].move.includes('passes'))) {
         return null;
@@ -376,13 +386,10 @@ function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRe
     let currentGameState = initialState;
 
     // Pre-calculate neighbors for performance
-    const neighborsCache = new Map<string, Set<string>>();
-    graph.nodes.forEach(node => {
-        neighborsCache.set(node.id, getNeighbors(graph, node.id));
-    });
+    const neighborsCache = createNeighborsCache(graph);
 
     // Sequential turn tracking: Red goes first (turn 1), Blue second (turn 2), etc.
-    let currentPlayer: NodeColor = 'red';
+    let currentPlayer: ActiveCompetitiveColor = 'red';
     const maxTurns = (graph.nodes.length + 2) * 2; // Individual turns, not pairs
     
     // Track consecutive blocked turns for stalemate detection
@@ -428,14 +435,146 @@ function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRe
     return history;
 }
 
+function getSimultaneousOpponentColor(playerColor: ActiveCompetitiveColor): ActiveCompetitiveColor {
+    return playerColor === 'blue' ? 'red' : 'blue';
+}
+
+function countSimultaneousSupport(target: string, currentGameState: GameState, neighborsCache: Map<string, Set<string>>) {
+    let blue = 0;
+    let red = 0;
+
+    for (const neighborId of neighborsCache.get(target) ?? []) {
+        const neighborColor = currentGameState.get(neighborId);
+        if (neighborColor === 'blue') {
+            blue++;
+        } else if (neighborColor === 'red') {
+            red++;
+        } else if (neighborColor === 'purple') {
+            blue++;
+            red++;
+        }
+    }
+
+    return { blue, red };
+}
+
+function collectSimultaneousCandidates(
+    playerColor: ActiveCompetitiveColor,
+    currentGameState: GameState,
+    neighborsCache: Map<string, Set<string>>
+): Array<{ forcer: string; target: string }> {
+    const opponentColor = getSimultaneousOpponentColor(playerColor);
+    const candidates: Array<{ forcer: string; target: string }> = [];
+
+    for (const [nodeId, color] of currentGameState.entries()) {
+        if (color !== playerColor) continue;
+
+        const nonAlliedNeighbors = [...(neighborsCache.get(nodeId) ?? [])].filter(neighborId => {
+            const neighborColor = currentGameState.get(neighborId);
+            return neighborColor === undefined || neighborColor === opponentColor;
+        });
+
+        if (nonAlliedNeighbors.length === 1) {
+            candidates.push({ forcer: nodeId, target: nonAlliedNeighbors[0] });
+        }
+    }
+
+    return candidates;
+}
+
+function runSimultaneousCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRed: string[]): GameState[] {
+    const history: GameState[] = [];
+    const initialState: GameState = new Map();
+    initialBlue.forEach(id => initialState.set(id, 'blue'));
+    initialRed.forEach(id => initialState.set(id, 'red'));
+    history.push(new Map(initialState));
+
+    if (graph.nodes.length === 0) {
+        return history;
+    }
+
+    let currentGameState = initialState;
+    const neighborsCache = createNeighborsCache(graph);
+    const maxRounds = Math.max(1, graph.nodes.length * graph.nodes.length);
+
+    for (let round = 0; round < maxRounds; round++) {
+        const blueCandidates = collectSimultaneousCandidates('blue', currentGameState, neighborsCache);
+        const redCandidates = collectSimultaneousCandidates('red', currentGameState, neighborsCache);
+        const blueTargets = new Set(blueCandidates.map(candidate => candidate.target));
+        const redTargets = new Set(redCandidates.map(candidate => candidate.target));
+        const nextGameState = new Map(currentGameState);
+        let changed = false;
+
+        const allTargets = [...new Set([...blueTargets, ...redTargets])].sort((a, b) => a.localeCompare(b));
+
+        for (const target of allTargets) {
+            const targetedByBlue = blueTargets.has(target);
+            const targetedByRed = redTargets.has(target);
+            const targetColor = currentGameState.get(target);
+            const { blue: blueSupport, red: redSupport } = countSimultaneousSupport(target, currentGameState, neighborsCache);
+
+            if (targetedByBlue && targetedByRed && targetColor === undefined) {
+                const resolvedColor: NodeColor =
+                    redSupport > blueSupport ? 'red' : blueSupport > redSupport ? 'blue' : 'purple';
+                if (nextGameState.get(target) !== resolvedColor) {
+                    nextGameState.set(target, resolvedColor);
+                    changed = true;
+                }
+                continue;
+            }
+
+            if (targetedByBlue && !targetedByRed) {
+                if (targetColor === undefined) {
+                    nextGameState.set(target, 'blue');
+                    changed = true;
+                } else if (targetColor === 'red' && blueSupport > redSupport) {
+                    nextGameState.set(target, 'blue');
+                    changed = true;
+                }
+                continue;
+            }
+
+            if (!targetedByBlue && targetedByRed) {
+                if (targetColor === undefined) {
+                    nextGameState.set(target, 'red');
+                    changed = true;
+                } else if (targetColor === 'blue' && redSupport > blueSupport) {
+                    nextGameState.set(target, 'red');
+                    changed = true;
+                }
+            }
+        }
+
+        if (!changed) {
+            break;
+        }
+
+        currentGameState = nextGameState;
+        history.push(new Map(currentGameState));
+
+        const isFull = !graph.nodes.some(node => !currentGameState.has(node.id));
+        if (isFull) {
+            break;
+        }
+    }
+
+    return history;
+}
+
 function historyFillsGraph(graph: Graph, history: GameState[]): boolean {
     if (history.length === 0) return false;
     const finalState = history[history.length - 1];
     return !graph.nodes.some(node => !finalState?.has(node.id));
 }
 
-function createCompetitiveResultDetail(graph: Graph, setBlue: string[], setRed: string[], isMutualReversal?: boolean): CompetitiveResultDetail {
-    const history = runCompetitiveSimulation(graph, setBlue, setRed);
+function createCompetitiveResultDetail(
+    graph: Graph,
+    setBlue: string[],
+    setRed: string[],
+    simulationRunner: (graph: Graph, initialBlue: string[], initialRed: string[]) => GameState[] = runCompetitiveSimulation,
+    isMutualReversal?: boolean
+): CompetitiveResultDetail {
+    const history = simulationRunner(graph, setBlue, setRed);
     return {
         setBlue,
         setRed,
@@ -473,8 +612,8 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
                     const sortedA = [...setA_nodes].sort();
                     const sortedB = [...setB_nodes].sort();
                     const isMutualRev = areMutualReversals(graph, sortedA, sortedB);
-                    pairs.push(createCompetitiveResultDetail(graph, sortedA, sortedB, isMutualRev));
-                    pairs.push(createCompetitiveResultDetail(graph, sortedB, sortedA, isMutualRev));
+                    pairs.push(createCompetitiveResultDetail(graph, sortedA, sortedB, runCompetitiveSimulation, isMutualRev));
+                    pairs.push(createCompetitiveResultDetail(graph, sortedB, sortedA, runCompetitiveSimulation, isMutualRev));
                 }
             }
         }
@@ -486,6 +625,32 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
     const disjointPairs = findPairs(allMinimumSets);
 
     return { results: disjointPairs };
+}
+
+export function analyzeSimultaneousCompetitivePropagation(graph: Graph): CompetitiveCalculationResult {
+    const allMinimumSetDetails = findMinimumSetDetails(graph);
+
+    if (allMinimumSetDetails.length < 2) {
+        return { results: [] };
+    }
+
+    const allMinimumSets = allMinimumSetDetails.map(result => result.set);
+    const pairs: CompetitiveResultDetail[] = [];
+
+    for (let i = 0; i < allMinimumSets.length; i++) {
+        for (let j = i + 1; j < allMinimumSets.length; j++) {
+            const setA = [...allMinimumSets[i]].sort();
+            const setB = [...allMinimumSets[j]].sort();
+            const intersection = setA.filter(nodeId => setB.includes(nodeId));
+
+            if (intersection.length === 0) {
+                pairs.push(createCompetitiveResultDetail(graph, setA, setB, runSimultaneousCompetitiveSimulation));
+                pairs.push(createCompetitiveResultDetail(graph, setB, setA, runSimultaneousCompetitiveSimulation));
+            }
+        }
+    }
+
+    return { results: pairs };
 }
 
 export function analyzeBalancedCompetitivePropagation(graph: Graph): CompetitiveCalculationResult {
@@ -517,7 +682,7 @@ export function analyzeBalancedCompetitivePropagation(graph: Graph): Competitive
             const sortedBlue = [...blueCombo].sort((a, b) => a.localeCompare(b));
             const sortedRed = [...redCombo].sort((a, b) => a.localeCompare(b));
             const isMutualRev = areMutualReversals(graph, sortedBlue, sortedRed);
-            pairs.push(createCompetitiveResultDetail(graph, sortedBlue, sortedRed, isMutualRev));
+            pairs.push(createCompetitiveResultDetail(graph, sortedBlue, sortedRed, runCompetitiveSimulation, isMutualRev));
         }
     }
 
@@ -568,8 +733,8 @@ export function analyzeManualCompetitivePropagation(graph: Graph, setBlue: strin
 
     return {
         results: [
-            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, isMutualRev),
-            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, isMutualRev)
+            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runCompetitiveSimulation, isMutualRev),
+            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, runCompetitiveSimulation, isMutualRev)
         ]
     };
 }
@@ -585,14 +750,35 @@ export function analyzeManualBalancedCompetitivePropagation(graph: Graph, setBlu
 
     return {
         results: [
-            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, isMutualRev),
-            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, isMutualRev)
+            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runCompetitiveSimulation, isMutualRev),
+            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, runCompetitiveSimulation, isMutualRev)
+        ]
+    };
+}
+
+export function analyzeManualSimultaneousCompetitivePropagation(graph: Graph, setBlue: string[], setRed: string[]): CompetitiveCalculationResult {
+    const { normalizedBlue, normalizedRed } = normalizeManualCompetitiveSets(graph, setBlue, setRed);
+
+    const bluePropagation = getPropagationHistory(graph, new Set(normalizedBlue));
+    if (!bluePropagation.coloredAll) {
+        throw new Error("Blue set is not a valid zero-forcing set for this graph.");
+    }
+
+    const redPropagation = getPropagationHistory(graph, new Set(normalizedRed));
+    if (!redPropagation.coloredAll) {
+        throw new Error("Red set is not a valid zero-forcing set for this graph.");
+    }
+
+    return {
+        results: [
+            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runSimultaneousCompetitiveSimulation),
+            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, runSimultaneousCompetitiveSimulation)
         ]
     };
 }
 
 
-export function analyzeZeroForcing(graph: Graph, mode: Omit<AnalysisMode, 'competitive' | 'competitiveBalanced' | 'manualDisjoint' | 'manualBalanced'>): CalculationResult {
+export function analyzeZeroForcing(graph: Graph, mode: Omit<AnalysisMode, 'competitive' | 'simultaneousCompetitive' | 'competitiveBalanced' | 'manualDisjoint' | 'manualBalanced'>): CalculationResult {
     const nodeIds = graph.nodes.map(n => n.id);
 
     if (nodeIds.length === 0) {

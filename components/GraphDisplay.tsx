@@ -8,6 +8,8 @@ import FloatingToolbar from './FloatingToolbar';
 import ContextMenu, { getNodeContextActions, getEdgeContextActions, ContextMenuAction } from './ContextMenu';
 import { getAllPossibleMoves } from '../services/graphService';
 
+type ActiveCompetitiveColor = Exclude<NodeColor, 'purple'>;
+
 interface GraphDisplayProps {
     graph: Graph;
     coloredNodes: Set<string>;
@@ -64,8 +66,13 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     const isLegacyManualCompetitiveMode = analysisMode === 'manualDisjoint' || analysisMode === 'manualBalanced';
     const isManualCompetitiveMode =
         isLegacyManualCompetitiveMode ||
-        ((analysisMode === 'competitive' || analysisMode === 'competitiveBalanced') && competitiveStarterMode === 'manual');
-    const isCompetitiveLikeMode = analysisMode === 'competitive' || analysisMode === 'competitiveBalanced' || isManualCompetitiveMode;
+        ((analysisMode === 'competitive' || analysisMode === 'simultaneousCompetitive' || analysisMode === 'competitiveBalanced') && competitiveStarterMode === 'manual');
+    const isCompetitiveLikeMode =
+        analysisMode === 'competitive' ||
+        analysisMode === 'simultaneousCompetitive' ||
+        analysisMode === 'competitiveBalanced' ||
+        isManualCompetitiveMode;
+    const supportsPlayMode = analysisMode !== 'simultaneousCompetitive';
 
     // Build neighbors cache for play mode
     const neighborsCache = useMemo(() => {
@@ -116,12 +123,12 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
 
     // Calculate current player and possible moves for play mode
     const playModeInfo = useMemo(() => {
-        if (!playModeState?.isActive || !gameState || !isCompetitiveLikeMode || isGameOver) {
+        if (!supportsPlayMode || !playModeState?.isActive || !gameState || !isCompetitiveLikeMode || isGameOver) {
             return null;
         }
 
         // Determine current player: step 0 = Red, step 1 = Blue, step 2 = Red, etc.
-        const currentPlayer: NodeColor = playModeState.currentStep % 2 === 0 ? 'red' : 'blue';
+        const currentPlayer: ActiveCompetitiveColor = playModeState.currentStep % 2 === 0 ? 'red' : 'blue';
         
         // Get all possible moves for current player
         const moves = getAllPossibleMoves(currentPlayer, gameState, graph, neighborsCache);
@@ -237,6 +244,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                 const color = gameState.get(d.id);
                 if (color === 'blue') return '#2563eb'; // blue-600
                 if (color === 'red') return '#dc2626'; // red-600
+                if (color === 'purple') return '#9333ea'; // purple-600
                 return '#e5e7eb'; // uncolored: gray-200
             }
 
@@ -432,7 +440,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             ></div>
             <div className="absolute top-2 right-2 flex flex-col space-y-2">
                 {/* Play Mode Button - only show in competitive mode when disjoint set is selected */}
-                {isCompetitiveLikeMode && selectedCompetitivePair && !playModeState?.isActive && (
+                {supportsPlayMode && isCompetitiveLikeMode && selectedCompetitivePair && !playModeState?.isActive && (
                     <button
                         onClick={handleStartPlayMode}
                         className="p-2 bg-yellow-500/90 dark:bg-yellow-600/90 backdrop-blur-sm rounded-md shadow-md hover:bg-yellow-500 dark:hover:bg-yellow-600 transition text-white"
