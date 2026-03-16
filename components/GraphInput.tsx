@@ -107,8 +107,8 @@ const GraphInput: React.FC<GraphInputProps> = ({
     const debouncedText = useDebounce(text, 300);
     const isUpdatingFromGraph = useRef(false);
     const [expandedSections, setExpandedSections] = useState<Record<AnalysisModeSectionId, boolean>>(() => ({
-        standard: true,
-        competitive: competitiveAnalysisModes.includes(analysisMode)
+        standard: false,
+        competitive: true
     }));
     
     // Image upload states
