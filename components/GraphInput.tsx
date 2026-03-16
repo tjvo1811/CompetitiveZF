@@ -110,6 +110,7 @@ const GraphInput: React.FC<GraphInputProps> = ({
         standard: false,
         competitive: true
     }));
+    const hasInitializedExpandedSections = useRef(false);
     
     // Image upload states
     const [isDragging, setIsDragging] = useState(false);
@@ -117,6 +118,10 @@ const GraphInput: React.FC<GraphInputProps> = ({
     const [fileError, setFileError] = useState<string | null>(null);
 
     useEffect(() => {
+        if (!hasInitializedExpandedSections.current) {
+            hasInitializedExpandedSections.current = true;
+            return;
+        }
         const activeSection: AnalysisModeSectionId = competitiveAnalysisModes.includes(analysisMode) ? 'competitive' : 'standard';
         setExpandedSections(prev => (prev[activeSection] ? prev : { ...prev, [activeSection]: true }));
     }, [analysisMode]);
