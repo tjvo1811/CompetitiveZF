@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import type { Graph, AnalysisMode } from '../types';
-import { UploadCloudIcon, MousePointerIcon, PlusCircleIcon, Share2Icon, Trash2Icon } from './IconComponents';
+import { UploadCloudIcon, MousePointerIcon, PlusCircleIcon, Share2Icon, Trash2Icon, ChevronDownIcon } from './IconComponents';
 
 interface GraphInputProps {
     onGraphUpdate: (graph: Graph) => void;
@@ -16,6 +16,8 @@ interface GraphInputProps {
     graph: Graph;
     analysisMode: AnalysisMode;
     setAnalysisMode: (mode: AnalysisMode) => void;
+    competitiveStarterMode: 'automatic' | 'manual';
+    setCompetitiveStarterMode: (mode: 'automatic' | 'manual') => void;
     manualBlueSet: string[];
     manualRedSet: string[];
     manualSelectionTarget: 'blue' | 'red';
@@ -44,6 +46,41 @@ function useDebounce<T>(value: T, delay: number): T {
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const ALLOWED_FILE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'application/pdf'];
 
+type AnalysisModeSectionId = 'standard' | 'competitive';
+
+const competitiveAnalysisModes: AnalysisMode[] = ['competitive', 'competitiveBalanced', 'manualDisjoint', 'manualBalanced'];
+
+const analysisModeSections: Array<{
+    id: AnalysisModeSectionId;
+    title: string;
+    description: string;
+    modes: Array<{
+        value: AnalysisMode;
+        label: string;
+        description: string;
+    }>;
+}> = [
+    {
+        id: 'standard',
+        title: 'Standard Zero Forcing',
+        description: 'Single-set zero forcing analyses.',
+        modes: [
+            { value: 'efficient', label: 'Efficient Set', description: 'Smallest size & fastest time.' },
+            { value: 'minimumSet', label: 'Minimum Set', description: 'Smallest size (Zero Forcing Number).' },
+            { value: 'minimumTime', label: 'Minimum Propagation Time', description: 'Fastest time, regardless of size.' }
+        ]
+    },
+    {
+        id: 'competitive',
+        title: 'Competitive Forcing',
+        description: 'Two-set and head-to-head forcing variants.',
+        modes: [
+            { value: 'competitive', label: 'Competitive Propagation', description: 'Two disjoint efficient sets compete.' },
+            { value: 'competitiveBalanced', label: 'Balanced Competitive Propagation', description: 'Odd Z rounds up to even, split equally; combined starters must be a valid zero-forcing set.' }
+        ]
+    }
+];
+
 const GraphInput: React.FC<GraphInputProps> = ({
     onGraphUpdate,
     onCalculate,
@@ -57,6 +94,8 @@ const GraphInput: React.FC<GraphInputProps> = ({
     graph,
     analysisMode,
     setAnalysisMode,
+    competitiveStarterMode,
+    setCompetitiveStarterMode,
     manualBlueSet,
     manualRedSet,
     manualSelectionTarget,
@@ -67,11 +106,20 @@ const GraphInput: React.FC<GraphInputProps> = ({
     const fileInputRef = useRef<HTMLInputElement>(null);
     const debouncedText = useDebounce(text, 300);
     const isUpdatingFromGraph = useRef(false);
+    const [expandedSections, setExpandedSections] = useState<Record<AnalysisModeSectionId, boolean>>(() => ({
+        standard: true,
+        competitive: competitiveAnalysisModes.includes(analysisMode)
+    }));
     
     // Image upload states
     const [isDragging, setIsDragging] = useState(false);
     const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
     const [fileError, setFileError] = useState<string | null>(null);
+
+    useEffect(() => {
+        const activeSection: AnalysisModeSectionId = competitiveAnalysisModes.includes(analysisMode) ? 'competitive' : 'standard';
+        setExpandedSections(prev => (prev[activeSection] ? prev : { ...prev, [activeSection]: true }));
+    }, [analysisMode]);
 
     // Parse text into graph
     const parseTextToGraph = useCallback((input: string): Graph => {
@@ -220,11 +268,23 @@ const GraphInput: React.FC<GraphInputProps> = ({
         }
     };
 
+    const toggleAnalysisSection = (sectionId: AnalysisModeSectionId) => {
+        setExpandedSections(prev => ({ ...prev, [sectionId]: !prev[sectionId] }));
+    };
+
     const activeTabClasses = "bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-st-red-600 dark:text-st-red-400";
     const inactiveTabClasses = "bg-slate-50 dark:bg-slate-800 border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200";
 
     const activeToolClasses = "bg-st-red-600 text-white";
     const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
+    const isCompetitiveMode = analysisMode === 'competitive' || analysisMode === 'competitiveBalanced';
+    const isManualCompetitiveMode =
+        analysisMode === 'manualDisjoint' ||
+        analysisMode === 'manualBalanced' ||
+        (isCompetitiveMode && competitiveStarterMode === 'manual');
+    const manualModeDescription = analysisMode === 'competitiveBalanced' || analysisMode === 'manualBalanced'
+        ? 'Choose a target color, then click nodes in the graph to build two disjoint sets whose combined starters must form a valid zero-forcing set.'
+        : 'Choose a target color, then click nodes in the graph to build two disjoint sets that each must validate on their own.';
 
     return (
         <div className="space-y-6">
@@ -333,76 +393,105 @@ const GraphInput: React.FC<GraphInputProps> = ({
 
             <div className="space-y-4 pt-4 mt-4 border-t border-slate-200 dark:border-slate-700">
                 <h3 className="text-base font-medium text-slate-700 dark:text-slate-200">Analysis Mode</h3>
-                <div className="space-y-2">
-                    <div>
-                        <button onClick={() => setAnalysisMode('efficient')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'efficient' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
-                            <span className={`font-semibold ${analysisMode === 'efficient' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Efficient Set</span>
-                            <p className={`text-sm ${analysisMode === 'efficient' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Smallest size & fastest time.</p>
-                        </button>
-                    </div>
-                    <div>
-                        <button onClick={() => setAnalysisMode('minimumSet')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'minimumSet' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
-                            <span className={`font-semibold ${analysisMode === 'minimumSet' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Minimum Set</span>
-                            <p className={`text-sm ${analysisMode === 'minimumSet' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Smallest size (Zero Forcing Number).</p>
-                        </button>
-                    </div>
-                    <div>
-                        <button onClick={() => setAnalysisMode('minimumTime')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'minimumTime' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
-                            <span className={`font-semibold ${analysisMode === 'minimumTime' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Minimum Propagation Time</span>
-                            <p className={`text-sm ${analysisMode === 'minimumTime' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Fastest time, regardless of size.</p>
-                        </button>
-                    </div>
-                    <div>
-                        <button onClick={() => setAnalysisMode('competitive')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'competitive' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
-                            <span className={`font-semibold ${analysisMode === 'competitive' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Competitive Propagation</span>
-                            <p className={`text-sm ${analysisMode === 'competitive' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Two disjoint efficient sets compete.</p>
-                        </button>
-                    </div>
-                    <div>
-                        <button onClick={() => setAnalysisMode('manualDisjoint')} className={`w-full text-left p-3 rounded-lg border transition-colors ${analysisMode === 'manualDisjoint' ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
-                            <span className={`font-semibold ${analysisMode === 'manualDisjoint' ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>Manual Disjoint Sets</span>
-                            <p className={`text-sm ${analysisMode === 'manualDisjoint' ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>Choose Blue and Red nodes directly, then validate.</p>
-                        </button>
-                    </div>
+                <div className="space-y-3">
+                    {analysisModeSections.map(section => (
+                        <div key={section.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/60">
+                            <button
+                                type="button"
+                                onClick={() => toggleAnalysisSection(section.id)}
+                                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
+                                aria-expanded={expandedSections[section.id]}
+                            >
+                                <p className="font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
+                                <ChevronDownIcon className={`h-5 w-5 shrink-0 text-slate-400 transition-transform ${expandedSections[section.id] ? 'rotate-0' : '-rotate-90'}`} />
+                            </button>
+
+                            {expandedSections[section.id] && (
+                                <div className="space-y-2 border-t border-slate-200 p-3 dark:border-slate-700">
+                                    {section.modes.map(mode => (
+                                        <button
+                                            key={mode.value}
+                                            type="button"
+                                            onClick={() => setAnalysisMode(mode.value)}
+                                            className={`w-full rounded-lg border p-3 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                                        >
+                                            <span className={`font-semibold ${analysisMode === mode.value ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{mode.label}</span>
+                                            <p className={`text-sm ${analysisMode === mode.value ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>{mode.description}</p>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ))}
                 </div>
             </div>
 
-            {analysisMode === 'manualDisjoint' && (
+            {isCompetitiveMode && (
                 <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/60">
-                    <p className="text-sm text-slate-600 dark:text-slate-300">
-                        Choose a target color, then click nodes in the graph to build two disjoint sets.
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                        <button
-                            onClick={() => setManualSelectionTarget('blue')}
-                            className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${manualSelectionTarget === 'blue'
-                                ? 'bg-blue-100 dark:bg-blue-900/40 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200'
-                                : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
-                                }`}
-                        >
-                            Select Blue Nodes
-                        </button>
-                        <button
-                            onClick={() => setManualSelectionTarget('red')}
-                            className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${manualSelectionTarget === 'red'
-                                ? 'bg-red-100 dark:bg-red-900/40 border-red-300 dark:border-red-700 text-red-800 dark:text-red-200'
-                                : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
-                                }`}
-                        >
-                            Select Red Nodes
-                        </button>
+                    <div className="space-y-2">
+                        <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Starter Selection</p>
+                        <div className="grid grid-cols-2 gap-2">
+                            <button
+                                onClick={() => setCompetitiveStarterMode('automatic')}
+                                type="button"
+                                className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${competitiveStarterMode === 'automatic'
+                                    ? 'bg-st-red-100 dark:bg-st-red-900/40 border-st-red-300 dark:border-st-red-700 text-st-red-800 dark:text-st-red-200'
+                                    : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
+                                    }`}
+                            >
+                                Automatic
+                            </button>
+                            <button
+                                onClick={() => setCompetitiveStarterMode('manual')}
+                                type="button"
+                                className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${competitiveStarterMode === 'manual'
+                                    ? 'bg-st-red-100 dark:bg-st-red-900/40 border-st-red-300 dark:border-st-red-700 text-st-red-800 dark:text-st-red-200'
+                                    : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
+                                    }`}
+                            >
+                                Manual
+                            </button>
+                        </div>
                     </div>
-                    <div className="text-xs space-y-1 text-slate-600 dark:text-slate-300">
-                        <p><span className="font-semibold text-blue-700 dark:text-blue-300">Blue:</span> {manualBlueSet.length > 0 ? manualBlueSet.join(', ') : 'None selected'}</p>
-                        <p><span className="font-semibold text-red-700 dark:text-red-300">Red:</span> {manualRedSet.length > 0 ? manualRedSet.join(', ') : 'None selected'}</p>
-                    </div>
-                    <button
-                        onClick={onClearManualSets}
-                        type="button"
-                        className="w-full rounded-md border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                    >
-                        Clear Manual Selections
-                    </button>
+
+                    {competitiveStarterMode === 'manual' && (
+                        <>
+                            <p className="text-sm text-slate-600 dark:text-slate-300">
+                                {manualModeDescription}
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    onClick={() => setManualSelectionTarget('blue')}
+                                    className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${manualSelectionTarget === 'blue'
+                                        ? 'bg-blue-100 dark:bg-blue-900/40 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200'
+                                        : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
+                                        }`}
+                                >
+                                    Select Blue Nodes
+                                </button>
+                                <button
+                                    onClick={() => setManualSelectionTarget('red')}
+                                    className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${manualSelectionTarget === 'red'
+                                        ? 'bg-red-100 dark:bg-red-900/40 border-red-300 dark:border-red-700 text-red-800 dark:text-red-200'
+                                        : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
+                                        }`}
+                                >
+                                    Select Red Nodes
+                                </button>
+                            </div>
+                            <div className="text-xs space-y-1 text-slate-600 dark:text-slate-300">
+                                <p><span className="font-semibold text-blue-700 dark:text-blue-300">Blue:</span> {manualBlueSet.length > 0 ? manualBlueSet.join(', ') : 'None selected'}</p>
+                                <p><span className="font-semibold text-red-700 dark:text-red-300">Red:</span> {manualRedSet.length > 0 ? manualRedSet.join(', ') : 'None selected'}</p>
+                            </div>
+                            <button
+                                onClick={onClearManualSets}
+                                type="button"
+                                className="w-full rounded-md border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                            >
+                                Clear Manual Selections
+                            </button>
+                        </>
+                    )}
                 </div>
             )}
 

@@ -18,6 +18,7 @@ interface GraphDisplayProps {
     setVisualEditorTool: (tool: 'select' | 'addNode' | 'addEdge' | 'remove') => void;
     onGraphUpdate: (graph: Graph) => void;
     analysisMode: AnalysisMode;
+    competitiveStarterMode: 'automatic' | 'manual';
     gameState: GameState | null;
     initialBlue: Set<string>;
     initialRed: Set<string>;
@@ -39,6 +40,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     setVisualEditorTool,
     onGraphUpdate,
     analysisMode,
+    competitiveStarterMode,
     gameState,
     initialBlue,
     initialRed,
@@ -59,7 +61,11 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         position: { x: number; y: number };
         actions: ContextMenuAction[];
     }>({ isOpen: false, position: { x: 0, y: 0 }, actions: [] });
-    const isCompetitiveLikeMode = analysisMode === 'competitive' || analysisMode === 'manualDisjoint';
+    const isLegacyManualCompetitiveMode = analysisMode === 'manualDisjoint' || analysisMode === 'manualBalanced';
+    const isManualCompetitiveMode =
+        isLegacyManualCompetitiveMode ||
+        ((analysisMode === 'competitive' || analysisMode === 'competitiveBalanced') && competitiveStarterMode === 'manual');
+    const isCompetitiveLikeMode = analysisMode === 'competitive' || analysisMode === 'competitiveBalanced' || isManualCompetitiveMode;
 
     // Build neighbors cache for play mode
     const neighborsCache = useMemo(() => {
@@ -234,7 +240,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                 return '#e5e7eb'; // uncolored: gray-200
             }
 
-            if (analysisMode === 'manualDisjoint') {
+            if (isManualCompetitiveMode) {
                 if (initialBlue.has(d.id)) return '#2563eb';
                 if (initialRed.has(d.id)) return '#dc2626';
                 return '#e5e7eb';
@@ -338,7 +344,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                 nodeElements.on('click', null);
                 nodeElements.style('cursor', null);
             };
-        } else if (analysisMode === 'manualDisjoint') {
+        } else if (isManualCompetitiveMode) {
             nodeElements.on('click', (event: MouseEvent, d: SimulationNode) => {
                 event.stopPropagation();
                 onManualSetNodeToggle(d.id);
@@ -353,7 +359,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             nodeElements.on('click', null);
             nodeElements.style('cursor', 'default');
         }
-    }, [playModeState, playModeInfo, handleMakeMove, selectionsRef, isGameOver, analysisMode, onManualSetNodeToggle, manualSelectionTarget]);
+    }, [playModeState, playModeInfo, handleMakeMove, selectionsRef, isGameOver, isManualCompetitiveMode, onManualSetNodeToggle, manualSelectionTarget]);
 
     // Setup right-click context menu on nodes
     useEffect(() => {
@@ -419,7 +425,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
 
     return (
         <div className={isExpanded ? "fixed inset-0 bg-slate-50 dark:bg-slate-900 z-50" : "w-full h-full absolute inset-0 bg-slate-50 dark:bg-slate-900 overflow-hidden"}>
-            <svg ref={svgRef}></svg>
+            <svg ref={svgRef} className="graph-canvas"></svg>
             <div
                 ref={tooltipRef}
                 className="absolute opacity-0 pointer-events-none bg-slate-900 text-white text-xs rounded-md px-2 py-1 shadow-lg transition-opacity duration-200 z-20"

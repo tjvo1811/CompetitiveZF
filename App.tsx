@@ -28,6 +28,16 @@ const DEFAULT_GRAPH: Graph = {
     ]
 };
 
+const analysisModeLabels: Record<AnalysisMode, string> = {
+    efficient: 'Efficient Set',
+    minimumSet: 'Minimum Set',
+    minimumTime: 'Minimum Propagation Time',
+    competitive: 'Competitive Propagation',
+    competitiveBalanced: 'Balanced Competitive Propagation',
+    manualDisjoint: 'Manual Disjoint Sets',
+    manualBalanced: 'Manual Balanced Competitive',
+};
+
 const App: React.FC = () => {
     // App store
     const {
@@ -64,6 +74,7 @@ const App: React.FC = () => {
     const [inputMode, setInputMode] = useState<'manual' | 'image' | 'visual'>('manual');
     const [visualEditorTool, setVisualEditorTool] = useState<'select' | 'addNode' | 'addEdge' | 'remove'>('select');
     const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('efficient');
+    const [competitiveStarterMode, setCompetitiveStarterMode] = useState<'automatic' | 'manual'>('automatic');
     const [animationState, setAnimationState] = useState<{ isPlaying: boolean; currentStep: number; history: string[][] } | null>(null);
     const [competitiveAnimationState, setCompetitiveAnimationState] = useState<{ isPlaying: boolean; currentStep: number } | null>(null);
     const [playModeState, setPlayModeState] = useState<{ isActive: boolean; currentStep: number; userPath: GameState[] } | null>(null);
@@ -197,8 +208,12 @@ const App: React.FC = () => {
         // Increment ID for new calculation
         calculationIdRef.current++;
         const id = calculationIdRef.current;
+        const isLegacyManualDisjointMode = analysisMode === 'manualDisjoint';
+        const isLegacyManualBalancedMode = analysisMode === 'manualBalanced';
+        const useManualDisjoint = analysisMode === 'competitive' && competitiveStarterMode === 'manual';
+        const useManualBalanced = analysisMode === 'competitiveBalanced' && competitiveStarterMode === 'manual';
 
-        if (analysisMode === 'manualDisjoint') {
+        if (isLegacyManualDisjointMode || useManualDisjoint) {
             workerRef.current.postMessage({
                 type: 'CALCULATE_MANUAL_COMPETITIVE',
                 graph,
@@ -206,6 +221,16 @@ const App: React.FC = () => {
                 setRed: manualRedSet,
                 id
             });
+        } else if (isLegacyManualBalancedMode || useManualBalanced) {
+            workerRef.current.postMessage({
+                type: 'CALCULATE_MANUAL_BALANCED_COMPETITIVE',
+                graph,
+                setBlue: manualBlueSet,
+                setRed: manualRedSet,
+                id
+            });
+        } else if (analysisMode === 'competitiveBalanced') {
+            workerRef.current.postMessage({ type: 'CALCULATE_COMPETITIVE_BALANCED', graph, id });
         } else if (analysisMode === 'competitive') {
             workerRef.current.postMessage({ type: 'CALCULATE_COMPETITIVE', graph, id });
         } else {
@@ -286,7 +311,10 @@ const App: React.FC = () => {
 
     const selectedResult: ResultDetail | undefined = useMemo(() => results?.results[selectedSetIndex], [results, selectedSetIndex]);
     const selectedCompetitivePair = useMemo(() => competitiveResults?.results[selectedCompetitivePairIndex], [competitiveResults, selectedCompetitivePairIndex]);
-    const isCompetitiveLikeMode = analysisMode === 'competitive' || analysisMode === 'manualDisjoint';
+    const isManualCompetitiveMode = analysisMode === 'manualDisjoint' || analysisMode === 'manualBalanced';
+    const isIntegratedManualCompetitiveMode =
+        (analysisMode === 'competitive' || analysisMode === 'competitiveBalanced') && competitiveStarterMode === 'manual';
+    const isCompetitiveLikeMode = analysisMode === 'competitive' || analysisMode === 'competitiveBalanced' || isManualCompetitiveMode;
 
     const currentGameState: GameState | null = useMemo(() => {
         if (!isCompetitiveLikeMode || !selectedCompetitivePair) return null;
@@ -323,17 +351,29 @@ const App: React.FC = () => {
     }, [selectedCompetitivePair]);
 
     const handleSetAnalysisMode = useCallback((mode: AnalysisMode) => {
-        setAnalysisMode(mode);
+        if (mode === 'manualDisjoint') {
+            setAnalysisMode('competitive');
+            setCompetitiveStarterMode('manual');
+        } else if (mode === 'manualBalanced') {
+            setAnalysisMode('competitiveBalanced');
+            setCompetitiveStarterMode('manual');
+        } else {
+            setAnalysisMode(mode);
+        }
         resetAllResults();
         setCalculationState('idle');
         setSelectedPathIndex(0);
         setSelectedCompetitivePairIndex(0);
         setManualSelectionTarget('blue');
-        if (mode !== 'manualDisjoint') {
+        const isNextManualCompetitiveMode =
+            mode === 'manualDisjoint' ||
+            mode === 'manualBalanced' ||
+            ((mode === 'competitive' || mode === 'competitiveBalanced') && competitiveStarterMode === 'manual');
+        if (!isNextManualCompetitiveMode) {
             setManualBlueSet([]);
             setManualRedSet([]);
         }
-    }, [resetAllResults]);
+    }, [competitiveStarterMode, resetAllResults]);
 
     const handleSetInputMode = useCallback((mode: 'manual' | 'image' | 'visual') => {
         setInputMode(mode);
@@ -474,6 +514,8 @@ const App: React.FC = () => {
                                                         graph={graph}
                                                         analysisMode={analysisMode}
                                                         setAnalysisMode={handleSetAnalysisMode}
+                                                        competitiveStarterMode={competitiveStarterMode}
+                                                        setCompetitiveStarterMode={setCompetitiveStarterMode}
                                                         manualBlueSet={manualBlueSet}
                                                         manualRedSet={manualRedSet}
                                                         manualSelectionTarget={manualSelectionTarget}
@@ -571,15 +613,16 @@ const App: React.FC = () => {
                                 analysisMode={analysisMode}
                                 gameState={currentGameState}
                                 initialBlue={new Set(
-                                    analysisMode === 'manualDisjoint'
+                                    (isManualCompetitiveMode || isIntegratedManualCompetitiveMode)
                                         ? (selectedCompetitivePair?.setBlue ?? manualBlueSet)
                                         : (selectedCompetitivePair?.setBlue ?? [])
                                 )}
                                 initialRed={new Set(
-                                    analysisMode === 'manualDisjoint'
+                                    (isManualCompetitiveMode || isIntegratedManualCompetitiveMode)
                                         ? (selectedCompetitivePair?.setRed ?? manualRedSet)
                                         : (selectedCompetitivePair?.setRed ?? [])
                                 )}
+                                competitiveStarterMode={competitiveStarterMode}
                                 playModeState={playModeState}
                                 setPlayModeState={setPlayModeState}
                                 selectedCompetitivePair={selectedCompetitivePair}
@@ -597,7 +640,7 @@ const App: React.FC = () => {
                 <div className="max-w-screen-2xl mx-auto flex justify-between items-center text-xs text-slate-600 dark:text-slate-400">
                     <div className="flex items-center gap-4">
                         <span>
-                            Mode: <span className="font-medium text-st-red-700 dark:text-st-red-400">{analysisMode}</span>
+                            Mode: <span className="font-medium text-st-red-700 dark:text-st-red-400">{analysisModeLabels[analysisMode]}</span>
                         </span>
                         {inputMode === 'visual' && (
                             <span>Tool: <span className="font-medium">{visualEditorTool}</span></span>

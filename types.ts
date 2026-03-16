@@ -31,7 +31,14 @@ export interface CalculationResult {
 }
 
 // New types for competitive mode
-export type AnalysisMode = 'efficient' | 'minimumSet' | 'minimumTime' | 'competitive' | 'manualDisjoint';
+export type AnalysisMode =
+    | 'efficient'
+    | 'minimumSet'
+    | 'minimumTime'
+    | 'competitive'
+    | 'competitiveBalanced'
+    | 'manualDisjoint'
+    | 'manualBalanced';
 
 export interface GamePath {
     pathId: string; // e.g., "Path 1", "Path 2"

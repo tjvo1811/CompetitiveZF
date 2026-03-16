@@ -300,32 +300,32 @@ export function useCommandPalette(options: {
         {
             id: 'analysis-efficient',
             label: options.analysisMode === 'efficient' ? '✓ Efficient Set Analysis' : 'Efficient Set Analysis',
-            category: 'Analysis Mode',
+            category: 'Standard Analysis',
             action: () => options.onSetAnalysisMode('efficient'),
         },
         {
             id: 'analysis-minimum',
             label: options.analysisMode === 'minimumSet' ? '✓ Minimum Set Analysis' : 'Minimum Set Analysis',
-            category: 'Analysis Mode',
+            category: 'Standard Analysis',
             action: () => options.onSetAnalysisMode('minimumSet'),
         },
         {
             id: 'analysis-time',
             label: options.analysisMode === 'minimumTime' ? '✓ Minimum Time Analysis' : 'Minimum Time Analysis',
-            category: 'Analysis Mode',
+            category: 'Standard Analysis',
             action: () => options.onSetAnalysisMode('minimumTime'),
         },
         {
             id: 'analysis-competitive',
             label: options.analysisMode === 'competitive' ? '✓ Competitive Analysis' : 'Competitive Analysis',
-            category: 'Analysis Mode',
+            category: 'Competitive Analysis',
             action: () => options.onSetAnalysisMode('competitive'),
         },
         {
-            id: 'analysis-manual-disjoint',
-            label: options.analysisMode === 'manualDisjoint' ? '✓ Manual Disjoint Analysis' : 'Manual Disjoint Analysis',
-            category: 'Analysis Mode',
-            action: () => options.onSetAnalysisMode('manualDisjoint'),
+            id: 'analysis-competitive-balanced',
+            label: options.analysisMode === 'competitiveBalanced' ? '✓ Balanced Competitive Analysis' : 'Balanced Competitive Analysis',
+            category: 'Competitive Analysis',
+            action: () => options.onSetAnalysisMode('competitiveBalanced'),
         },
     ];
 

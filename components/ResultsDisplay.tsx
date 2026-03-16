@@ -45,8 +45,38 @@ interface ResultsDisplayProps {
     onSelectPath?: (index: number) => void;
 }
 
+function getCompetitiveModeContent(analysisMode: AnalysisMode) {
+    switch (analysisMode) {
+        case 'competitiveBalanced':
+            return {
+                title: 'Balanced Competitive Analysis',
+                pairLabel: 'Balanced Pair(s)',
+                emptyStateMessage: 'No balanced pairs found where the combined red/blue starters are a valid zero-forcing set.',
+            };
+        case 'manualDisjoint':
+            return {
+                title: 'Manual Disjoint Analysis',
+                pairLabel: 'Manual Disjoint Pair(s)',
+                emptyStateMessage: 'No valid manual disjoint pair is available for the current selection.',
+            };
+        case 'manualBalanced':
+            return {
+                title: 'Manual Balanced Competitive Analysis',
+                pairLabel: 'Manual Balanced Pair(s)',
+                emptyStateMessage: 'No valid manual balanced pair is available where Blue union Red is a zero-forcing set.',
+            };
+        case 'competitive':
+        default:
+            return {
+                title: 'Competitive Analysis',
+                pairLabel: 'Disjoint Pair(s)',
+                emptyStateMessage: 'No disjoint efficient sets found.',
+            };
+    }
+}
+
 const ResultsDisplay: React.FC<ResultsDisplayProps> = (props) => {
-    if (props.analysisMode === 'competitive' || props.analysisMode === 'manualDisjoint') {
+    if (props.analysisMode === 'competitive' || props.analysisMode === 'competitiveBalanced' || props.analysisMode === 'manualDisjoint' || props.analysisMode === 'manualBalanced') {
         return <CompetitiveDisplay {...props} />;
     }
     return <StandardDisplay {...props} />;
@@ -54,6 +84,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = (props) => {
 
 const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     competitiveResults,
+    analysisMode,
     selectedCompetitivePairIndex,
     onSelectCompetitivePair,
     onResetCompetition,
@@ -74,6 +105,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     // Use external path index if provided, otherwise use internal state
     const selectedPathIndex = externalSelectedPathIndex !== undefined ? externalSelectedPathIndex : internalSelectedPathIndex;
     const setSelectedPathIndex = onSelectPath || setInternalSelectedPathIndex;
+    const { title, pairLabel, emptyStateMessage } = getCompetitiveModeContent(analysisMode);
 
     // Clear search and reset sub-tab when results change
     useEffect(() => {
@@ -240,8 +272,8 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 animate={{ opacity: 1 }}
                 className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-lg space-y-5"
             >
-                <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Competitive Analysis</h2>
-                <p className="text-slate-500">No disjoint efficient sets found.</p>
+                <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">{title}</h2>
+                <p className="text-slate-500">{emptyStateMessage}</p>
             </motion.div>
         )
     }
@@ -255,7 +287,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
             animate="visible"
             className="space-y-5"
         >
-            <motion.h2 variants={itemVariants} className="text-lg font-semibold text-slate-700 dark:text-slate-300">Competitive Analysis</motion.h2>
+            <motion.h2 variants={itemVariants} className="text-lg font-semibold text-slate-700 dark:text-slate-300">{title}</motion.h2>
 
             <motion.div variants={itemVariants} className="grid grid-cols-2 gap-4 text-center">
                 <motion.div
@@ -403,8 +435,8 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 <div className="flex items-center justify-between mb-2">
                     <h3 className="font-semibold text-slate-600 dark:text-slate-400">
                         {searchQuery.trim()
-                            ? `Found ${filteredPairs.length} of ${visiblePairCountBeforeSearch} Disjoint Pair(s)`
-                            : `Found ${visiblePairCountBeforeSearch} Disjoint Pair(s)`}
+                            ? `Found ${filteredPairs.length} of ${visiblePairCountBeforeSearch} ${pairLabel}`
+                            : `Found ${visiblePairCountBeforeSearch} ${pairLabel}`}
                     </h3>
                 </div>
                 <div className="mb-2 relative">
@@ -432,7 +464,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                     {filteredPairs.length === 0 ? (
                         <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">
                             {searchQuery.trim()
-                                ? 'No pairs match your search'
+                                ? `No ${pairLabel.toLowerCase()} match your search`
                                 : showReversalsOnly
                                     ? 'No mutual reversal pairs for this tab'
                                 : competitiveSubTab === 'complete'
