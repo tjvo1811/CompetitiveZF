@@ -644,8 +644,9 @@ export function analyzeSimultaneousCompetitivePropagation(graph: Graph): Competi
             const intersection = setA.filter(nodeId => setB.includes(nodeId));
 
             if (intersection.length === 0) {
-                pairs.push(createCompetitiveResultDetail(graph, setA, setB, runSimultaneousCompetitiveSimulation));
-                pairs.push(createCompetitiveResultDetail(graph, setB, setA, runSimultaneousCompetitiveSimulation));
+                const isMutualRev = areMutualReversals(graph, setA, setB);
+                pairs.push(createCompetitiveResultDetail(graph, setA, setB, runSimultaneousCompetitiveSimulation, isMutualRev));
+                pairs.push(createCompetitiveResultDetail(graph, setB, setA, runSimultaneousCompetitiveSimulation, isMutualRev));
             }
         }
     }
@@ -769,10 +770,12 @@ export function analyzeManualSimultaneousCompetitivePropagation(graph: Graph, se
         throw new Error("Red set is not a valid zero-forcing set for this graph.");
     }
 
+    const isMutualRev = areMutualReversals(graph, normalizedBlue, normalizedRed);
+
     return {
         results: [
-            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runSimultaneousCompetitiveSimulation),
-            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, runSimultaneousCompetitiveSimulation)
+            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runSimultaneousCompetitiveSimulation, isMutualRev),
+            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, runSimultaneousCompetitiveSimulation, isMutualRev)
         ]
     };
 }

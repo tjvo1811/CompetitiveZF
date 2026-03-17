@@ -400,31 +400,29 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 </div>
             </motion.div>
 
-            {!isSimultaneousMode && (
-                <motion.div variants={itemVariants} className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
-                    <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Mutual Reversals Only</span>
-                        <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">
-                            {mutualReversalCount}
-                        </span>
-                    </div>
-                    <button
-                        type="button"
-                        role="switch"
-                        aria-checked={showReversalsOnly}
-                        onClick={() => setShowReversalsOnly(prev => !prev)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                            showReversalsOnly ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'
+            <motion.div variants={itemVariants} className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+                <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Mutual Reversals Only</span>
+                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">
+                        {mutualReversalCount}
+                    </span>
+                </div>
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showReversalsOnly}
+                    onClick={() => setShowReversalsOnly(prev => !prev)}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                        showReversalsOnly ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'
+                    }`}
+                >
+                    <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                            showReversalsOnly ? 'translate-x-5' : 'translate-x-1'
                         }`}
-                    >
-                        <span
-                            className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                                showReversalsOnly ? 'translate-x-5' : 'translate-x-1'
-                            }`}
-                        />
-                    </button>
-                </motion.div>
-            )}
+                    />
+                </button>
+            </motion.div>
 
             {/* Complete / Incomplete sub-tabs */}
             <motion.div variants={itemVariants} className="flex rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
