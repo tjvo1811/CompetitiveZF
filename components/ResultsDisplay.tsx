@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { CalculationResult, CompetitiveCalculationResult, AnalysisMode, GameState } from '../types';
-import { PlayIcon, PauseIcon, RewindIcon, InfoIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, SearchIcon, XIcon } from './IconComponents';
+import { PlayIcon, PauseIcon, RewindIcon, InfoIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, SearchIcon, XIcon, FilmIcon } from './IconComponents';
 
 // Animation variants
 const containerVariants = {
@@ -43,6 +43,8 @@ interface ResultsDisplayProps {
     onStartCompetitiveAnimation: () => void;
     selectedPathIndex?: number;
     onSelectPath?: (index: number) => void;
+    onExportAllStandardSteps?: (history: string[][]) => Promise<void>;
+    onExportAllCompetitiveSteps?: (history: GameState[]) => Promise<void>;
 }
 
 function getCompetitiveModeContent(analysisMode: AnalysisMode) {
@@ -99,10 +101,12 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     setCompetitiveAnimationState,
     onStartCompetitiveAnimation,
     selectedPathIndex: externalSelectedPathIndex,
-    onSelectPath
+    onSelectPath,
+    onExportAllCompetitiveSteps
 }) => {
     const intervalRef = useRef<number | null>(null);
     const [isInfoExpanded, setIsInfoExpanded] = React.useState(false);
+    const [isExportingSteps, setIsExportingSteps] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [internalSelectedPathIndex, setInternalSelectedPathIndex] = useState(0);
     const [competitiveSubTab, setCompetitiveSubTab] = useState<'complete' | 'incomplete'>('complete');
@@ -252,6 +256,16 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
             if (!prev) return { isPlaying: false, currentStep: 1 };
             return { ...prev, isPlaying: false, currentStep: Math.min(currentHistory.length - 1, prev.currentStep + 1) };
         });
+    };
+
+    const handleExportAllSteps = async () => {
+        if (!onExportAllCompetitiveSteps || currentHistory.length === 0 || isExportingSteps) return;
+        setIsExportingSteps(true);
+        try {
+            await onExportAllCompetitiveSteps(currentHistory);
+        } finally {
+            setIsExportingSteps(false);
+        }
     };
 
     const countColors = (state: GameState | null) => {
@@ -607,6 +621,18 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                 </motion.button>
                             </div>
                         </div>
+                        {onExportAllCompetitiveSteps && (
+                            <motion.button
+                                whileHover={{ scale: 1.02 }}
+                                whileTap={{ scale: 0.98 }}
+                                onClick={handleExportAllSteps}
+                                disabled={isExportingSteps || currentHistory.length === 0}
+                                className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition text-sm font-medium disabled:opacity-50"
+                            >
+                                <FilmIcon className="h-4 w-4" />
+                                {isExportingSteps ? 'Exporting...' : 'Export All Steps as ZIP'}
+                            </motion.button>
+                        )}
                     </motion.div>
                 )}
             </AnimatePresence>
@@ -614,9 +640,10 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     );
 };
 
-const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, animationState, setAnimationState, analysisMode, selectedSetIndex, onSelectSet }) => {
+const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, animationState, setAnimationState, analysisMode, selectedSetIndex, onSelectSet, onExportAllStandardSteps }) => {
     const intervalRef = useRef<number | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
+    const [isExportingSteps, setIsExportingSteps] = useState(false);
 
     // Clear search when results change
     useEffect(() => {
@@ -683,6 +710,16 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
             if (!prev) return { isPlaying: false, currentStep: 1, history: selectedResult.history };
             return { ...prev, isPlaying: false, currentStep: Math.min(selectedResult.history.length - 1, prev.currentStep + 1) };
         });
+    };
+
+    const handleExportAllSteps = async () => {
+        if (!onExportAllStandardSteps || !selectedResult || isExportingSteps) return;
+        setIsExportingSteps(true);
+        try {
+            await onExportAllStandardSteps(selectedResult.history);
+        } finally {
+            setIsExportingSteps(false);
+        }
     };
 
     if (!results || !selectedResult) {
@@ -869,6 +906,18 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
                                 </motion.button>
                             </div>
                         </div>
+                        {onExportAllStandardSteps && (
+                            <motion.button
+                                whileHover={{ scale: 1.02 }}
+                                whileTap={{ scale: 0.98 }}
+                                onClick={handleExportAllSteps}
+                                disabled={isExportingSteps || !selectedResult}
+                                className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition text-sm font-medium disabled:opacity-50"
+                            >
+                                <FilmIcon className="h-4 w-4" />
+                                {isExportingSteps ? 'Exporting...' : 'Export All Steps as ZIP'}
+                            </motion.button>
+                        )}
                     </motion.div>
                 )}
             </AnimatePresence>

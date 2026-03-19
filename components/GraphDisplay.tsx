@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import * as d3 from 'd3';
 import type { Graph, AnalysisMode, GameState, NodeColor, CompetitiveResultDetail } from '../types';
-import { MaximizeIcon, MinimizeIcon, PlusIcon, MinusIcon, PlayIcon, XIcon } from './IconComponents';
+import { MaximizeIcon, MinimizeIcon, PlusIcon, MinusIcon, PlayIcon, XIcon, CameraIcon, ChevronLeftIcon, ChevronRightIcon } from './IconComponents';
+import { exportCurrentGraph } from '../utils/exportGraph';
 import { useGraphSimulation, SimulationNode } from '../hooks/useGraphSimulation';
 import { useGraphInteractionWithTooltip } from '../hooks/useGraphInteraction';
 import FloatingToolbar from './FloatingToolbar';
@@ -30,6 +31,9 @@ interface GraphDisplayProps {
     selectedPathIndex: number;
     manualSelectionTarget: NodeColor;
     onManualSetNodeToggle: (nodeId: string) => void;
+    transparentBg: boolean;
+    onTransparentBgChange: (value: boolean) => void;
+    svgRefCallback?: (ref: SVGSVGElement | null) => void;
 }
 
 const GraphDisplay: React.FC<GraphDisplayProps> = ({
@@ -51,11 +55,21 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     selectedCompetitivePair,
     selectedPathIndex,
     manualSelectionTarget,
-    onManualSetNodeToggle
+    onManualSetNodeToggle,
+    transparentBg,
+    onTransparentBgChange,
+    svgRefCallback
 }) => {
     const svgRef = useRef<SVGSVGElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
     const [isExpanded, setIsExpanded] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
+    const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+
+    useEffect(() => {
+        svgRefCallback?.(svgRef.current);
+        return () => svgRefCallback?.(null);
+    }, [svgRefCallback]);
     
     // Context menu state
     const [contextMenu, setContextMenu] = useState<{
@@ -300,6 +314,21 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         }
     };
 
+    const handleDownloadGraph = useCallback(async () => {
+        if (!svgRef.current || isExporting) return;
+        setIsExporting(true);
+        try {
+            await exportCurrentGraph(svgRef.current, {
+                transparent: transparentBg,
+                filename: 'graph.png',
+            });
+        } catch (e) {
+            console.error('Export failed:', e);
+        } finally {
+            setIsExporting(false);
+        }
+    }, [transparentBg, isExporting]);
+
     const closeContextMenu = useCallback(() => {
         setContextMenu(prev => ({ ...prev, isOpen: false }));
     }, []);
@@ -526,21 +555,69 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                     ) : null}
                 </div>
             )}
-            <div className="absolute bottom-4 right-4 flex flex-col space-y-2">
-                <button
-                    onClick={handleZoomIn}
-                    className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
-                    aria-label="Zoom In"
-                >
-                    <PlusIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
-                </button>
-                <button
-                    onClick={handleZoomOut}
-                    className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
-                    aria-label="Zoom Out"
-                >
-                    <MinusIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
-                </button>
+            <div className="absolute bottom-4 right-4 flex items-end gap-2">
+                <div className="flex items-center gap-2">
+                    <div
+                        className={`flex items-center gap-2 overflow-hidden transition-all duration-200 ${
+                            isExportMenuOpen ? 'max-w-xs opacity-100' : 'max-w-0 opacity-0 pointer-events-none'
+                        }`}
+                        aria-hidden={!isExportMenuOpen}
+                    >
+                        <label
+                            className="flex items-center gap-1.5 px-2 py-1.5 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md cursor-pointer select-none"
+                            title="Transparent background for exports"
+                        >
+                            <input
+                                type="checkbox"
+                                checked={transparentBg}
+                                onChange={(e) => onTransparentBgChange(e.target.checked)}
+                                disabled={!isExportMenuOpen}
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-red-600 focus:ring-red-500"
+                            />
+                            <span className="text-[10px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                Transparent
+                            </span>
+                        </label>
+                        <button
+                            onClick={handleDownloadGraph}
+                            disabled={!isExportMenuOpen || isExporting || graph.nodes.length === 0}
+                            className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition disabled:opacity-40"
+                            aria-label="Download Graph as PNG"
+                            title="Download graph as PNG"
+                        >
+                            <CameraIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
+                        </button>
+                    </div>
+                    <button
+                        onClick={() => setIsExportMenuOpen(prev => !prev)}
+                        className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
+                        aria-label={isExportMenuOpen ? 'Hide photo export options' : 'Show photo export options'}
+                        title={isExportMenuOpen ? 'Hide photo export options' : 'Show photo export options'}
+                        aria-expanded={isExportMenuOpen}
+                    >
+                        {isExportMenuOpen ? (
+                            <ChevronRightIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
+                        ) : (
+                            <ChevronLeftIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
+                        )}
+                    </button>
+                </div>
+                <div className="flex flex-col space-y-2">
+                    <button
+                        onClick={handleZoomIn}
+                        className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
+                        aria-label="Zoom In"
+                    >
+                        <PlusIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
+                    </button>
+                    <button
+                        onClick={handleZoomOut}
+                        className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
+                        aria-label="Zoom Out"
+                    >
+                        <MinusIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
+                    </button>
+                </div>
             </div>
 
             {/* Floating Toolbar for Visual Editor */}

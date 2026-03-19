@@ -1,5 +1,5 @@
 
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { Moon, Sun, PanelLeftClose, PanelLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -14,6 +14,7 @@ import { GraphPresets } from './components/GraphPresets';
 import { useAppStore } from './stores/appStore';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { exportAllSteps as exportAllStepsUtil, svgToPng, downloadBlob } from './utils/exportGraph';
 
 
 const DEFAULT_GRAPH: Graph = {
@@ -83,6 +84,11 @@ const App: React.FC = () => {
     const [manualBlueSet, setManualBlueSet] = useState<string[]>([]);
     const [manualRedSet, setManualRedSet] = useState<string[]>([]);
     const [manualSelectionTarget, setManualSelectionTarget] = useState<NodeColor>('blue');
+    const [transparentBg, setTransparentBg] = useState(false);
+    const graphSvgRef = useRef<SVGSVGElement | null>(null);
+    const svgRefCallback = useCallback((el: SVGSVGElement | null) => {
+        graphSvgRef.current = el;
+    }, []);
 
     const ai = useMemo(() => {
         const apiKey = process.env.API_KEY;
@@ -366,6 +372,85 @@ const App: React.FC = () => {
         }
     }, [selectedCompetitivePair]);
 
+    const handleExportAllStandardSteps = useCallback(async (history: string[][]) => {
+        const svg = graphSvgRef.current;
+        if (!svg || history.length === 0) return;
+
+        const nodeElements = svg.querySelectorAll('g > g > g');
+
+        const applyStep = (stepIndex: number) => {
+            const coloredSet = new Set(history[stepIndex]);
+            nodeElements.forEach((g) => {
+                const circle = g.querySelector('circle');
+                const text = g.querySelector('text');
+                if (!circle || !text) return;
+                const nodeId = text.textContent || '';
+                circle.setAttribute('fill', coloredSet.has(nodeId) ? '#334155' : '#fca5a5');
+            });
+        };
+
+        const currentStep = animationState?.currentStep ?? 0;
+        const restoreState = () => {
+            const restoreSet = new Set(history[currentStep] || selectedResult?.set || []);
+            nodeElements.forEach((g) => {
+                const circle = g.querySelector('circle');
+                const text = g.querySelector('text');
+                if (!circle || !text) return;
+                const nodeId = text.textContent || '';
+                circle.setAttribute('fill', restoreSet.has(nodeId) ? '#334155' : '#fca5a5');
+            });
+        };
+
+        await exportAllStepsUtil(svg, history.length, applyStep, restoreState, {
+            transparent: transparentBg,
+            filename: 'forcing-steps.zip',
+        });
+    }, [transparentBg, animationState, selectedResult]);
+
+    const handleExportAllCompetitiveSteps = useCallback(async (history: GameState[]) => {
+        const svg = graphSvgRef.current;
+        if (!svg || history.length === 0) return;
+
+        const nodeElements = svg.querySelectorAll('g > g > g');
+
+        const colorMap: Record<string, string> = {
+            blue: '#2563eb',
+            red: '#dc2626',
+            purple: '#9333ea',
+        };
+
+        const applyStep = (stepIndex: number) => {
+            const gameState = history[stepIndex];
+            nodeElements.forEach((g) => {
+                const circle = g.querySelector('circle');
+                const text = g.querySelector('text');
+                if (!circle || !text) return;
+                const nodeId = text.textContent || '';
+                const color = gameState.get(nodeId);
+                circle.setAttribute('fill', color ? colorMap[color] || '#e5e7eb' : '#e5e7eb');
+            });
+        };
+
+        const currentStep = competitiveAnimationState?.currentStep ?? 0;
+        const restoreState = () => {
+            const restoreGameState = history[currentStep] || history[0];
+            if (!restoreGameState) return;
+            nodeElements.forEach((g) => {
+                const circle = g.querySelector('circle');
+                const text = g.querySelector('text');
+                if (!circle || !text) return;
+                const nodeId = text.textContent || '';
+                const color = restoreGameState.get(nodeId);
+                circle.setAttribute('fill', color ? colorMap[color] || '#e5e7eb' : '#e5e7eb');
+            });
+        };
+
+        await exportAllStepsUtil(svg, history.length, applyStep, restoreState, {
+            transparent: transparentBg,
+            filename: 'forcing-steps.zip',
+        });
+    }, [transparentBg, competitiveAnimationState]);
+
     const handleSetAnalysisMode = useCallback((mode: AnalysisMode) => {
         if (mode === 'manualDisjoint') {
             setAnalysisMode('competitive');
@@ -582,6 +667,8 @@ const App: React.FC = () => {
                                                         onStartCompetitiveAnimation={handleStartCompetitiveAnimation}
                                                         selectedPathIndex={selectedPathIndex}
                                                         onSelectPath={setSelectedPathIndex}
+                                                        onExportAllStandardSteps={handleExportAllStandardSteps}
+                                                        onExportAllCompetitiveSteps={handleExportAllCompetitiveSteps}
                                                     />
                                                 </motion.div>
                                             )}
@@ -645,6 +732,9 @@ const App: React.FC = () => {
                                 selectedPathIndex={selectedPathIndex}
                                 manualSelectionTarget={manualSelectionTarget}
                                 onManualSetNodeToggle={handleManualSetNodeToggle}
+                                transparentBg={transparentBg}
+                                onTransparentBgChange={setTransparentBg}
+                                svgRefCallback={svgRefCallback}
                             />
                         </div>
                     </motion.div>
