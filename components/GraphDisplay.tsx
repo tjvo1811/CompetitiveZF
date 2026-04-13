@@ -34,6 +34,7 @@ interface GraphDisplayProps {
     transparentBg: boolean;
     onTransparentBgChange: (value: boolean) => void;
     svgRefCallback?: (ref: SVGSVGElement | null) => void;
+    onExportPlayModeSteps: (history: GameState[]) => Promise<void>;
 }
 
 const GraphDisplay: React.FC<GraphDisplayProps> = ({
@@ -58,13 +59,15 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     onManualSetNodeToggle,
     transparentBg,
     onTransparentBgChange,
-    svgRefCallback
+    svgRefCallback,
+    onExportPlayModeSteps
 }) => {
     const svgRef = useRef<SVGSVGElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
     const [isExpanded, setIsExpanded] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
     const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+    const [isExportingPlaySteps, setIsExportingPlaySteps] = useState(false);
 
     useEffect(() => {
         svgRefCallback?.(svgRef.current);
@@ -329,6 +332,18 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         }
     }, [transparentBg, isExporting]);
 
+    const handleExportPlaySteps = useCallback(async () => {
+        if (!playModeState?.isActive || !isGameOver || playModeState.userPath.length === 0 || isExportingPlaySteps) {
+            return;
+        }
+        setIsExportingPlaySteps(true);
+        try {
+            await onExportPlayModeSteps(playModeState.userPath);
+        } finally {
+            setIsExportingPlaySteps(false);
+        }
+    }, [playModeState, isGameOver, isExportingPlaySteps, onExportPlayModeSteps]);
+
     const closeContextMenu = useCallback(() => {
         setContextMenu(prev => ({ ...prev, isOpen: false }));
     }, []);
@@ -519,6 +534,14 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                                     ? 'All nodes have been colored!' 
                                     : 'Stalemate - no more moves possible'}
                             </p>
+                            <button
+                                onClick={handleExportPlaySteps}
+                                disabled={isExportingPlaySteps || playModeState.userPath.length === 0}
+                                className="w-full px-3 py-1.5 text-xs bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-200 rounded hover:bg-yellow-200 dark:hover:bg-yellow-900/50 transition disabled:opacity-50"
+                                title="Export your exact play-mode path as ZIP"
+                            >
+                                {isExportingPlaySteps ? 'Exporting...' : 'Export Your Play Steps as ZIP'}
+                            </button>
                         </div>
                     ) : playModeInfo ? (
                         <>

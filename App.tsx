@@ -407,7 +407,7 @@ const App: React.FC = () => {
         });
     }, [transparentBg, animationState, selectedResult]);
 
-    const handleExportAllCompetitiveSteps = useCallback(async (history: GameState[]) => {
+    const exportCompetitiveHistoryAsZip = useCallback(async (history: GameState[], filename: string) => {
         const svg = graphSvgRef.current;
         if (!svg || history.length === 0) return;
 
@@ -447,9 +447,17 @@ const App: React.FC = () => {
 
         await exportAllStepsUtil(svg, history.length, applyStep, restoreState, {
             transparent: transparentBg,
-            filename: 'forcing-steps.zip',
+            filename,
         });
     }, [transparentBg, competitiveAnimationState]);
+
+    const handleExportAllCompetitiveSteps = useCallback(async (history: GameState[]) => {
+        await exportCompetitiveHistoryAsZip(history, 'forcing-steps.zip');
+    }, [exportCompetitiveHistoryAsZip]);
+
+    const handleExportPlayModeSteps = useCallback(async (history: GameState[]) => {
+        await exportCompetitiveHistoryAsZip(history, 'play-mode-steps.zip');
+    }, [exportCompetitiveHistoryAsZip]);
 
     const handleSetAnalysisMode = useCallback((mode: AnalysisMode) => {
         if (mode === 'manualDisjoint') {
@@ -735,6 +743,7 @@ const App: React.FC = () => {
                                 transparentBg={transparentBg}
                                 onTransparentBgChange={setTransparentBg}
                                 svgRefCallback={svgRefCallback}
+                                onExportPlayModeSteps={handleExportPlayModeSteps}
                             />
                         </div>
                     </motion.div>
