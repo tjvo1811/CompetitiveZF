@@ -272,6 +272,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             }
 
             // Standard mode coloring
+            const isInitialBuildState = !isAnimating && highlightedNodes.size === 0 && coloredNodes.size === 0;
             if (edgeStartNode?.id === d.id) return "#ef4444"; // red-500 for selection
             if (isAnimating) {
                 if (coloredNodes.has(d.id)) return "#334155";
@@ -279,7 +280,8 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             } else {
                 if (highlightedNodes.has(d.id)) return "#dc2626"; // red-600
                 if (coloredNodes.has(d.id)) return "#334155";
-                return inputMode === 'visual' ? '#ffffff' : '#fca5a5'; // white in visual builder
+                if (inputMode === 'visual' || isInitialBuildState) return '#ffffff'; // white while building graph
+                return '#fca5a5';
             }
         };
 
