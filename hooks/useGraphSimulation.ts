@@ -215,8 +215,8 @@ export function useGraphSimulation(
             .join(
                 (enter) => {
                     const g = enter.append("g");
-                    g.append("circle").attr("r", 12).attr("stroke", "#fff").attr("stroke-width", 2);
-                    g.append("text").text((d: SimulationNode) => d.id).attr("text-anchor", "middle").attr("dy", ".35em").attr("fill", "white").style("font-size", "10px").style("font-weight", "bold").style("pointer-events", "none");
+                    g.append("circle").attr("r", 12).attr("fill", "#ffffff").attr("stroke", "#000000").attr("stroke-width", 2);
+                    g.append("text").text((d: SimulationNode) => d.id).attr("text-anchor", "middle").attr("dy", ".35em").attr("fill", "#000000").style("font-size", "10px").style("font-weight", "bold").style("pointer-events", "none");
                     return g;
                 }
             );

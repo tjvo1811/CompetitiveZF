@@ -274,11 +274,12 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
             // Standard mode coloring
             if (edgeStartNode?.id === d.id) return "#ef4444"; // red-500 for selection
             if (isAnimating) {
-                return coloredNodes.has(d.id) ? "#334155" : "#fca5a5";
+                if (coloredNodes.has(d.id)) return "#334155";
+                return inputMode === 'visual' ? '#ffffff' : '#fca5a5';
             } else {
                 if (highlightedNodes.has(d.id)) return "#dc2626"; // red-600
                 if (coloredNodes.has(d.id)) return "#334155";
-                return "#fca5a5"; // red-300
+                return inputMode === 'visual' ? '#ffffff' : '#fca5a5'; // white in visual builder
             }
         };
 
@@ -295,7 +296,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
 
         circles.classed("animate-pulse-strong", pulseFunction);
         circles.transition().duration(200).attr("fill", fillFunction);
-    }, [coloredNodes, highlightedNodes, isAnimating, edgeStartNode, graph, analysisMode, gameState, initialBlue, initialRed, selectionsRef, playModeState, playModeInfo, isGameOver, isCompetitiveLikeMode]);
+    }, [coloredNodes, highlightedNodes, isAnimating, edgeStartNode, graph, analysisMode, gameState, initialBlue, initialRed, selectionsRef, playModeState, playModeInfo, isGameOver, isCompetitiveLikeMode, inputMode]);
 
     const handleZoomIn = () => {
         const { svg, zoomHandler } = selectionsRef.current;
