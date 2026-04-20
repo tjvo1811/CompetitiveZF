@@ -80,14 +80,13 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         position: { x: number; y: number };
         actions: ContextMenuAction[];
     }>({ isOpen: false, position: { x: 0, y: 0 }, actions: [] });
-    const isLegacyManualCompetitiveMode = analysisMode === 'manualDisjoint' || analysisMode === 'manualBalanced';
+    const isLegacyManualCompetitiveMode = analysisMode === 'manualDisjoint';
     const isManualCompetitiveMode =
         isLegacyManualCompetitiveMode ||
-        ((analysisMode === 'competitive' || analysisMode === 'simultaneousCompetitive' || analysisMode === 'competitiveBalanced') && competitiveStarterMode === 'manual');
+        ((analysisMode === 'competitive' || analysisMode === 'simultaneousCompetitive') && competitiveStarterMode === 'manual');
     const isCompetitiveLikeMode =
         analysisMode === 'competitive' ||
         analysisMode === 'simultaneousCompetitive' ||
-        analysisMode === 'competitiveBalanced' ||
         isManualCompetitiveMode;
     const supportsPlayMode = analysisMode !== 'simultaneousCompetitive';
 

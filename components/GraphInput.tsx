@@ -48,7 +48,7 @@ const ALLOWED_FILE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif',
 
 type AnalysisModeSectionId = 'standard' | 'competitive';
 
-const competitiveAnalysisModes: AnalysisMode[] = ['competitive', 'simultaneousCompetitive', 'competitiveBalanced', 'manualDisjoint', 'manualBalanced'];
+const competitiveAnalysisModes: AnalysisMode[] = ['competitive', 'simultaneousCompetitive', 'manualDisjoint'];
 
 const analysisModeSections: Array<{
     id: AnalysisModeSectionId;
@@ -76,8 +76,7 @@ const analysisModeSections: Array<{
         description: 'Two-set and head-to-head forcing variants.',
         modes: [
             { value: 'competitive', label: 'Competitive Propagation', description: 'Two disjoint efficient sets compete.' },
-            { value: 'simultaneousCompetitive', label: 'Simultaneous Propagation', description: 'Both colors force simultaneously; ties create purple nodes.' },
-            { value: 'competitiveBalanced', label: 'Balanced Competitive Propagation', description: 'Odd Z rounds up to even, split equally; combined starters must be a valid zero-forcing set.' }
+            { value: 'simultaneousCompetitive', label: 'Simultaneous Propagation', description: 'Both colors force simultaneously; ties create purple nodes.' }
         ]
     }
 ];
@@ -285,15 +284,11 @@ const GraphInput: React.FC<GraphInputProps> = ({
     const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
     const isCompetitiveMode =
         analysisMode === 'competitive' ||
-        analysisMode === 'simultaneousCompetitive' ||
-        analysisMode === 'competitiveBalanced';
+        analysisMode === 'simultaneousCompetitive';
     const isManualCompetitiveMode =
         analysisMode === 'manualDisjoint' ||
-        analysisMode === 'manualBalanced' ||
         (isCompetitiveMode && competitiveStarterMode === 'manual');
-    const manualModeDescription = analysisMode === 'competitiveBalanced' || analysisMode === 'manualBalanced'
-        ? 'Choose a target color, then click nodes in the graph to build two disjoint sets whose combined starters must form a valid zero-forcing set.'
-        : 'Choose a target color, then click nodes in the graph to build two disjoint sets that each must validate on their own.';
+    const manualModeDescription = 'Choose a target color, then click nodes in the graph to build two disjoint sets that each must validate on their own.';
 
     return (
         <div className="space-y-6">

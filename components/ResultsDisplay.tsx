@@ -55,23 +55,11 @@ function getCompetitiveModeContent(analysisMode: AnalysisMode) {
                 pairLabel: 'Simultaneous Pair(s)',
                 emptyStateMessage: 'No disjoint efficient sets found for simultaneous competitive propagation.',
             };
-        case 'competitiveBalanced':
-            return {
-                title: 'Balanced Competitive Analysis',
-                pairLabel: 'Balanced Pair(s)',
-                emptyStateMessage: 'No balanced pairs found where the combined red/blue starters are a valid zero-forcing set.',
-            };
         case 'manualDisjoint':
             return {
                 title: 'Manual Disjoint Analysis',
                 pairLabel: 'Manual Disjoint Pair(s)',
                 emptyStateMessage: 'No valid manual disjoint pair is available for the current selection.',
-            };
-        case 'manualBalanced':
-            return {
-                title: 'Manual Balanced Competitive Analysis',
-                pairLabel: 'Manual Balanced Pair(s)',
-                emptyStateMessage: 'No valid manual balanced pair is available where Blue union Red is a zero-forcing set.',
             };
         case 'competitive':
         default:
@@ -84,7 +72,7 @@ function getCompetitiveModeContent(analysisMode: AnalysisMode) {
 }
 
 const ResultsDisplay: React.FC<ResultsDisplayProps> = (props) => {
-    if (props.analysisMode === 'competitive' || props.analysisMode === 'simultaneousCompetitive' || props.analysisMode === 'competitiveBalanced' || props.analysisMode === 'manualDisjoint' || props.analysisMode === 'manualBalanced') {
+    if (props.analysisMode === 'competitive' || props.analysisMode === 'simultaneousCompetitive' || props.analysisMode === 'manualDisjoint') {
         return <CompetitiveDisplay {...props} />;
     }
     return <StandardDisplay {...props} />;

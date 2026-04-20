@@ -654,42 +654,6 @@ export function analyzeSimultaneousCompetitivePropagation(graph: Graph): Competi
     return { results: pairs };
 }
 
-export function analyzeBalancedCompetitivePropagation(graph: Graph): CompetitiveCalculationResult {
-    const allMinimumSetDetails = findMinimumSetDetails(graph);
-    if (allMinimumSetDetails.length === 0) {
-        return { results: [] };
-    }
-
-    const z = allMinimumSetDetails[0].set.length;
-    const totalStarterCount = z % 2 === 0 ? z : z + 1;
-    const perPlayerSetSize = totalStarterCount / 2;
-    const nodeIds = graph.nodes.map(node => node.id).sort((a, b) => a.localeCompare(b));
-
-    if (nodeIds.length < totalStarterCount) {
-        return { results: [] };
-    }
-
-    const pairs: CompetitiveResultDetail[] = [];
-    for (const unionCombo of getCombinations(nodeIds, totalStarterCount)) {
-        const unionPropagation = getPropagationHistory(graph, new Set(unionCombo));
-        if (!unionPropagation.coloredAll) {
-            continue;
-        }
-
-        const sortedUnion = [...unionCombo].sort((a, b) => a.localeCompare(b));
-        for (const blueCombo of getCombinations(sortedUnion, perPlayerSetSize)) {
-            const blueSet = new Set(blueCombo);
-            const redCombo = sortedUnion.filter(nodeId => !blueSet.has(nodeId));
-            const sortedBlue = [...blueCombo].sort((a, b) => a.localeCompare(b));
-            const sortedRed = [...redCombo].sort((a, b) => a.localeCompare(b));
-            const isMutualRev = areMutualReversals(graph, sortedBlue, sortedRed);
-            pairs.push(createCompetitiveResultDetail(graph, sortedBlue, sortedRed, runCompetitiveSimulation, isMutualRev));
-        }
-    }
-
-    return { results: pairs };
-}
-
 function normalizeManualCompetitiveSets(graph: Graph, setBlue: string[], setRed: string[]) {
     const nodeIds = new Set(graph.nodes.map(node => node.id));
     if (graph.nodes.length === 0) {
@@ -740,23 +704,6 @@ export function analyzeManualCompetitivePropagation(graph: Graph, setBlue: strin
     };
 }
 
-export function analyzeManualBalancedCompetitivePropagation(graph: Graph, setBlue: string[], setRed: string[]): CompetitiveCalculationResult {
-    const { normalizedBlue, normalizedRed } = normalizeManualCompetitiveSets(graph, setBlue, setRed);
-    const combinedPropagation = getPropagationHistory(graph, new Set([...normalizedBlue, ...normalizedRed]));
-    if (!combinedPropagation.coloredAll) {
-        throw new Error("The combined Blue and Red starters are not a valid zero-forcing set for this graph.");
-    }
-
-    const isMutualRev = areMutualReversals(graph, normalizedBlue, normalizedRed);
-
-    return {
-        results: [
-            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runCompetitiveSimulation, isMutualRev),
-            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, runCompetitiveSimulation, isMutualRev)
-        ]
-    };
-}
-
 export function analyzeManualSimultaneousCompetitivePropagation(graph: Graph, setBlue: string[], setRed: string[]): CompetitiveCalculationResult {
     const { normalizedBlue, normalizedRed } = normalizeManualCompetitiveSets(graph, setBlue, setRed);
 
@@ -781,7 +728,7 @@ export function analyzeManualSimultaneousCompetitivePropagation(graph: Graph, se
 }
 
 
-export function analyzeZeroForcing(graph: Graph, mode: Omit<AnalysisMode, 'competitive' | 'simultaneousCompetitive' | 'competitiveBalanced' | 'manualDisjoint' | 'manualBalanced'>): CalculationResult {
+export function analyzeZeroForcing(graph: Graph, mode: Omit<AnalysisMode, 'competitive' | 'simultaneousCompetitive' | 'manualDisjoint'>): CalculationResult {
     const nodeIds = graph.nodes.map(n => n.id);
 
     if (nodeIds.length === 0) {

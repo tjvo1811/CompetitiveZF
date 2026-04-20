@@ -54,7 +54,6 @@ If no successful move exists, the player **passes** (state unchanged).
 ### Automatic starter selection
 
 - **Competitive propagation:** Pairs of **disjoint** minimum zero forcing sets (from all enumerated minimum sets), in both orders (A vs B and B vs A).
-- **Balanced competitive propagation:** Let \(Z\) be the minimum zero forcing number. If \(Z\) is **odd**, the total number of starters is \(Z + 1\) (rounded up to even) and is split **equally** between red and blue. Only unions of that total size that form a **valid standard zero forcing set** are considered; each valid union is split into two halves for the two colors.
 
 ---
 
@@ -77,7 +76,6 @@ Constraints enforced before running the competitive simulation:
 | Mode | Requirements |
 |------|----------------|
 | **Manual disjoint** | Blue and red are **nonempty**, **disjoint**, use only vertices in the graph, and **each** color’s set must be a **standard** zero forcing set on its own. |
-| **Manual balanced** | Same as disjoint for membership and overlap, but the **union** of blue and red must be a **standard** zero forcing set (so the combined starters could force the whole graph under the standard rule). |
 
 ---
 
@@ -89,11 +87,10 @@ Constraints enforced before running the competitive simulation:
 | Canonical reversal / mutual reversals | `computePropagatingReversal`, `areMutualReversals` |
 | Sequential competitive moves | `getAllPossibleMoves`, `runCompetitiveSimulation` |
 | Simultaneous rounds | `runSimultaneousCompetitiveSimulation`, `collectSimultaneousCandidates`, `countSimultaneousSupport` |
-| Balanced enumeration | `analyzeBalancedCompetitivePropagation` |
-| Manual validation | `analyzeManualCompetitivePropagation`, `analyzeManualBalancedCompetitivePropagation` |
+| Manual validation | `analyzeManualCompetitivePropagation` |
 
 ---
 
 ## Note on mathematical literature
 
-Classical **zero forcing** is exactly the **standard** section above: repeated parallel application of “a black vertex with exactly one white neighbor forces that neighbor.” The **red/blue**, **majority**, **simultaneous**, and **balanced** rules are **extensions** defined for this analyzer’s competitive experiments, not part of the minimal graph-theory definition.
+Classical **zero forcing** is exactly the **standard** section above: repeated parallel application of “a black vertex with exactly one white neighbor forces that neighbor.” The **red/blue**, **majority**, and **simultaneous** rules are **extensions** defined for this analyzer’s competitive experiments, not part of the minimal graph-theory definition.

@@ -321,12 +321,6 @@ export function useCommandPalette(options: {
             category: 'Competitive Analysis',
             action: () => options.onSetAnalysisMode('competitive'),
         },
-        {
-            id: 'analysis-competitive-balanced',
-            label: options.analysisMode === 'competitiveBalanced' ? '✓ Balanced Competitive Analysis' : 'Balanced Competitive Analysis',
-            category: 'Competitive Analysis',
-            action: () => options.onSetAnalysisMode('competitiveBalanced'),
-        },
     ];
 
     return {

@@ -37,9 +37,8 @@ export type AnalysisMode =
     | 'minimumTime'
     | 'competitive'
     | 'simultaneousCompetitive'
-    | 'competitiveBalanced'
     | 'manualDisjoint'
-    | 'manualBalanced';
+    ;
 
 export interface GamePath {
     pathId: string; // e.g., "Path 1", "Path 2"
