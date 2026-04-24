@@ -125,28 +125,49 @@ const GraphInput: React.FC<GraphInputProps> = ({
         setExpandedSections(prev => (prev[activeSection] ? prev : { ...prev, [activeSection]: true }));
     }, [analysisMode]);
 
-    // Parse text into graph
+    // Parse text into graph. Supports edges ("a-b") and isolated nodes ("a").
     const parseTextToGraph = useCallback((input: string): Graph => {
-        const edges = input.split(',').map(s => s.trim().split('-')).filter(arr => arr.length === 2 && arr[0] && arr[1]);
+        const tokens = input.split(',').map(s => s.trim()).filter(Boolean);
         const nodeSet = new Set<string>();
-        edges.forEach(([source, target]) => {
-            if (source) nodeSet.add(source.trim());
-            if (target) nodeSet.add(target.trim());
+        const edges: { source: string; target: string }[] = [];
+        const seenEdges = new Set<string>();
+
+        tokens.forEach(token => {
+            if (token.includes('-')) {
+                const [rawSource, rawTarget] = token.split('-');
+                const source = rawSource?.trim();
+                const target = rawTarget?.trim();
+                if (source && target) {
+                    nodeSet.add(source);
+                    nodeSet.add(target);
+                    const key = `${source}-${target}`;
+                    if (!seenEdges.has(key)) {
+                        seenEdges.add(key);
+                        edges.push({ source, target });
+                    }
+                }
+            } else {
+                nodeSet.add(token);
+            }
         });
 
         return {
             nodes: Array.from(nodeSet).map(id => ({ id })),
-            edges: edges.map(([source, target]) => ({ source: source.trim(), target: target.trim() }))
+            edges
         };
     }, []);
 
-    // Convert graph to text format
+    // Convert graph to text format. Includes edges AND any isolated nodes
+    // so the text box is a complete round-trippable representation.
     const graphToText = useCallback((g: Graph): string => {
-        if (g.edges.length === 0) {
-            // If no edges, list isolated nodes
-            return g.nodes.map(n => n.id).join(', ');
-        }
-        return g.edges.map(e => `${e.source}-${e.target}`).join(', ');
+        const connected = new Set<string>();
+        g.edges.forEach(e => {
+            connected.add(e.source);
+            connected.add(e.target);
+        });
+        const isolated = g.nodes.map(n => n.id).filter(id => !connected.has(id));
+        const edgeTokens = g.edges.map(e => `${e.source}-${e.target}`);
+        return [...edgeTokens, ...isolated].join(', ');
     }, []);
 
     // Sync text when graph changes externally (e.g., from visual editor)
