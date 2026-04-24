@@ -48,7 +48,7 @@ const ALLOWED_FILE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif',
 
 type AnalysisModeSectionId = 'standard' | 'competitive';
 
-const competitiveAnalysisModes: AnalysisMode[] = ['competitive', 'simultaneousCompetitive', 'manualDisjoint'];
+const competitiveAnalysisModes: AnalysisMode[] = ['simultaneousCompetitive', 'manualDisjoint'];
 
 const analysisModeSections: Array<{
     id: AnalysisModeSectionId;
@@ -72,10 +72,9 @@ const analysisModeSections: Array<{
     },
     {
         id: 'competitive',
-        title: 'Competitive Forcing',
-        description: 'Two-set and head-to-head forcing variants.',
+        title: 'Simultaneous Propagation',
+        description: 'Two-set propagation resolved at the same time.',
         modes: [
-            { value: 'competitive', label: 'Competitive Propagation', description: 'Two disjoint efficient sets compete.' },
             { value: 'simultaneousCompetitive', label: 'Simultaneous Propagation', description: 'Both colors force simultaneously; ties create purple nodes.' }
         ]
     }
@@ -282,13 +281,11 @@ const GraphInput: React.FC<GraphInputProps> = ({
 
     const activeToolClasses = "bg-st-red-600 text-white";
     const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
-    const isCompetitiveMode =
-        analysisMode === 'competitive' ||
-        analysisMode === 'simultaneousCompetitive';
+    const isCompetitiveMode = analysisMode === 'simultaneousCompetitive';
     const isManualCompetitiveMode =
         analysisMode === 'manualDisjoint' ||
         (isCompetitiveMode && competitiveStarterMode === 'manual');
-    const manualModeDescription = 'Choose a target color, then click nodes in the graph to build two disjoint sets that each must validate on their own.';
+    const manualModeDescription = 'Choose a target color, then click nodes in the graph to build two disjoint starter sets for simultaneous propagation.';
 
     return (
         <div className="space-y-6">

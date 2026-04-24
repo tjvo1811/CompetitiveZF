@@ -316,10 +316,10 @@ export function useCommandPalette(options: {
             action: () => options.onSetAnalysisMode('minimumTime'),
         },
         {
-            id: 'analysis-competitive',
-            label: options.analysisMode === 'competitive' ? '✓ Competitive Analysis' : 'Competitive Analysis',
-            category: 'Competitive Analysis',
-            action: () => options.onSetAnalysisMode('competitive'),
+            id: 'analysis-simultaneous',
+            label: options.analysisMode === 'simultaneousCompetitive' ? '✓ Simultaneous Propagation Analysis' : 'Simultaneous Propagation Analysis',
+            category: 'Simultaneous Analysis',
+            action: () => options.onSetAnalysisMode('simultaneousCompetitive'),
         },
     ];
 

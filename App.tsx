@@ -33,8 +33,8 @@ const analysisModeLabels: Record<AnalysisMode, string> = {
     efficient: 'Efficient Set',
     minimumSet: 'Minimum Set',
     minimumTime: 'Minimum Propagation Time',
-    competitive: 'Competitive Propagation',
-    simultaneousCompetitive: 'Simultaneous Competitive Propagation',
+    competitive: 'Simultaneous Propagation',
+    simultaneousCompetitive: 'Simultaneous Propagation',
     manualDisjoint: 'Manual Disjoint Sets',
 };
 
@@ -99,6 +99,16 @@ const App: React.FC = () => {
         }
     }, []);
     const workerRef = React.useRef<Worker | null>(null);
+
+    // Keep older persisted modes aligned with the current UI.
+    useEffect(() => {
+        if (analysisMode === 'competitive') {
+            setAnalysisMode('simultaneousCompetitive');
+        } else if (analysisMode === 'manualDisjoint') {
+            setAnalysisMode('simultaneousCompetitive');
+            setCompetitiveStarterMode('manual');
+        }
+    }, [analysisMode]);
 
 
 

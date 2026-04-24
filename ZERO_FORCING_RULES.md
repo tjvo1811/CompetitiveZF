@@ -24,12 +24,6 @@ This document describes how **zero forcing** and the **competitive variants** be
 
 ---
 
-## Propagating reversal (internal)
-
-For labeling **mutual reversals** between two starting sets, the code builds a **canonical** forcing parent–child relation: when several filled vertices could force the **same** target in one step, the **alphabetically first** forcer (after sorting by target, then forcer) is recorded. Walking these links from each starter yields a **reversal set** used to detect whether two sets are mutual reversals of each other.
-
----
-
 ## Competitive propagation (sequential, two colors)
 
 Two colors (**blue** and **red**) spread on the same graph. Only vertices that already have a color can act as forcors for that color.
@@ -84,7 +78,6 @@ Constraints enforced before running the competitive simulation:
 | Topic | Location |
 |-------|----------|
 | Standard propagation history | `getPropagationHistory` in `services/graphService.ts` |
-| Canonical reversal / mutual reversals | `computePropagatingReversal`, `areMutualReversals` |
 | Sequential competitive moves | `getAllPossibleMoves`, `runCompetitiveSimulation` |
 | Simultaneous rounds | `runSimultaneousCompetitiveSimulation`, `collectSimultaneousCandidates`, `countSimultaneousSupport` |
 | Manual validation | `analyzeManualCompetitivePropagation` |

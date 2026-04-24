@@ -23,7 +23,7 @@ self.onmessage = (e: MessageEvent<WorkerMessage>) => {
             const { graph } = e.data;
             const results = analyzeSimultaneousCompetitivePropagation(graph);
             if (results.results.length === 0) {
-                throw new Error("No disjoint efficient sets could be found for simultaneous competitive propagation. Try a different graph or starter mode.");
+                throw new Error("No disjoint efficient sets could be found for simultaneous propagation. Try a different graph or starter mode.");
             }
             self.postMessage({ type: 'SUCCESS_COMPETITIVE', results, id });
         } else if (type === 'CALCULATE_MANUAL_COMPETITIVE') {
