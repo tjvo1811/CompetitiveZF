@@ -7,11 +7,6 @@ export interface AppState {
     setTheme: (theme: 'light' | 'dark') => void;
     toggleTheme: () => void;
 
-    // Sidebar
-    sidebarCollapsed: boolean;
-    setSidebarCollapsed: (collapsed: boolean) => void;
-    toggleSidebar: () => void;
-
     // Tutorial
     tutorialCompleted: boolean;
     setTutorialCompleted: (completed: boolean) => void;
@@ -67,11 +62,6 @@ export const useAppStore = create<AppState>()(
                 }
                 return { theme: newTheme };
             }),
-
-            // Sidebar
-            sidebarCollapsed: false,
-            setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
-            toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
 
             // Tutorial
             tutorialCompleted: false,

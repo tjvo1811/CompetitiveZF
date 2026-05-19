@@ -1,7 +1,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { GoogleGenAI } from "@google/genai";
-import { Moon, Sun, PanelLeftClose, PanelLeft } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState, NodeColor, CompetitiveResultDetail } from './types';
 import { getGraphFromImage } from './services/geminiService';
@@ -43,8 +43,6 @@ const App: React.FC = () => {
     const {
         theme,
         toggleTheme,
-        sidebarCollapsed,
-        toggleSidebar,
         animationSpeed,
     } = useAppStore();
 
@@ -502,14 +500,7 @@ const App: React.FC = () => {
             <header className="bg-st-red-700 shadow-md sticky top-0 z-10">
                 <div className="w-full px-4 sm:px-6 lg:px-8">
                     <div className="relative flex justify-between items-center py-3">
-                        <div className="flex items-center space-x-3 z-10">
-                            <button
-                                onClick={toggleSidebar}
-                                className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
-                                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                            >
-                                {sidebarCollapsed ? <PanelLeft className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
-                            </button>
+                        <div className="flex items-center z-10">
                             <img src="/st-thomas-logo.png" alt="University of St. Thomas Logo" className="h-14 w-auto" />
                         </div>
 
@@ -543,16 +534,7 @@ const App: React.FC = () => {
             <main className="flex-grow w-full max-w-screen-2xl mx-auto p-4 sm:p-6 lg:p-8">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full">
                     {/* Sidebar */}
-                    <AnimatePresence mode="wait">
-                        {!sidebarCollapsed && (
-                            <motion.div
-                                key="sidebar"
-                                initial={{ opacity: 0, x: -20, width: 0 }}
-                                animate={{ opacity: 1, x: 0, width: 'auto' }}
-                                exit={{ opacity: 0, x: -20, width: 0 }}
-                                transition={{ duration: 0.3, ease: 'easeInOut' }}
-                                className="lg:col-span-3 space-y-6"
-                            >
+                    <div className="lg:col-span-3 space-y-6">
                                 <div className="card overflow-hidden">
                                     <div className="flex border-b border-slate-200 dark:border-slate-700">
                                         <button
@@ -674,16 +656,10 @@ const App: React.FC = () => {
                                         </AnimatePresence>
                                     </div>
                                 </div>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
+                    </div>
 
                     {/* Graph visualization */}
-                    <motion.div
-                        layout
-                        transition={{ duration: 0.3, ease: 'easeInOut' }}
-                        className={`${sidebarCollapsed ? 'lg:col-span-12' : 'lg:col-span-9'} card p-4 flex flex-col min-h-[500px] lg:min-h-0`}
-                    >
+                    <div className="lg:col-span-9 card p-4 flex flex-col min-h-[500px] lg:min-h-0">
                         <div className="flex justify-between items-center mb-2">
                             <div className="flex items-center gap-3">
                                 <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Graph Visualization</h2>
@@ -737,7 +713,7 @@ const App: React.FC = () => {
                                 onExportPlayModeSteps={handleExportPlayModeSteps}
                             />
                         </div>
-                    </motion.div>
+                    </div>
                 </div>
             </main>
 
