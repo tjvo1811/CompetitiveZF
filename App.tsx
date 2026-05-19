@@ -498,30 +498,30 @@ const App: React.FC = () => {
         <div className="min-h-screen flex flex-col">
             {/* Header */}
             <header className="bg-st-red-700 shadow-md sticky top-0 z-10">
-                <div className="w-full px-4 sm:px-6 lg:px-8">
-                    <div className="relative flex justify-between items-center py-3">
+                <div className="w-full px-3 sm:px-4.5 lg:px-6">
+                    <div className="relative flex justify-between items-center py-2.25">
                         <div className="flex items-center z-10">
-                            <img src="/st-thomas-logo.png" alt="University of St. Thomas Logo" className="h-14 w-auto" />
+                            <img src="/st-thomas-logo.png" alt="University of St. Thomas Logo" className="h-10.5 w-auto" />
                         </div>
 
-                        <h1 className="absolute left-1/2 -translate-x-1/2 text-xl sm:text-2xl font-bold text-white tracking-tight whitespace-nowrap">Zero Forcing Set Analyzer</h1>
+                        <h1 className="absolute left-1/2 -translate-x-1/2 text-[15px] sm:text-lg font-bold text-white tracking-tight whitespace-nowrap">Zero Forcing Set Analyzer</h1>
 
-                        <div className="flex items-center space-x-2 z-10">
+                        <div className="flex items-center space-x-1.5 z-10">
                             <button
                                 onClick={toggleTheme}
-                                className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
+                                className="text-white/90 hover:text-white transition-colors p-1.5 rounded-md hover:bg-white/10"
                                 aria-label="Toggle theme"
                             >
-                                {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+                                {theme === 'dark' ? <Sun className="h-[15px] w-[15px]" /> : <Moon className="h-[15px] w-[15px]" />}
                             </button>
                             <a
                                 href="https://github.com/tjvo1811/zero-forcing-set-analyzer-ver.-2"
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-white/90 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10"
+                                className="text-white/90 hover:text-white transition-colors p-1.5 rounded-md hover:bg-white/10"
                                 aria-label="View on GitHub"
                             >
-                                <GithubIcon className="h-6 w-6" />
+                                <GithubIcon className="h-[18px] w-[18px]" />
                             </a>
                         </div>
                     </div>
