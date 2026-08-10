@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useMemo, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useRef, useMemo, useState } from 'react';
+import type { Dispatch, FC, SetStateAction } from 'react';
+import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import type { CalculationResult, CompetitiveCalculationResult, AnalysisMode, GameState } from '../types';
 import { PlayIcon, PauseIcon, RewindIcon, InfoIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, SearchIcon, XIcon, FilmIcon } from './IconComponents';
 
 // Animation variants
-const containerVariants = {
+const containerVariants: Variants = {
     hidden: { opacity: 0 },
     visible: {
         opacity: 1,
@@ -15,22 +16,33 @@ const containerVariants = {
     },
 };
 
-const itemVariants = {
+const itemVariants: Variants = {
     hidden: { opacity: 0, y: 10 },
     visible: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' } },
 };
 
-const statsVariants = {
+const statsVariants: Variants = {
     hidden: { opacity: 0, scale: 0.9 },
     visible: { opacity: 1, scale: 1, transition: { duration: 0.4, ease: 'easeOut' } },
+};
+
+type StandardAnimationState = {
+    isPlaying: boolean;
+    currentStep: number;
+    history: string[][];
+};
+
+type CompetitiveAnimationState = {
+    isPlaying: boolean;
+    currentStep: number;
 };
 
 interface ResultsDisplayProps {
     results: CalculationResult | null;
     competitiveResults: CompetitiveCalculationResult | null;
     onAnimate: () => void;
-    animationState: { isPlaying: boolean; currentStep: number; history: string[][] } | null;
-    setAnimationState: React.Dispatch<React.SetStateAction<{ isPlaying: boolean; currentStep: number; history: string[][] } | null>>;
+    animationState: StandardAnimationState | null;
+    setAnimationState: Dispatch<SetStateAction<StandardAnimationState | null>>;
     analysisMode: AnalysisMode;
     selectedSetIndex: number;
     onSelectSet: (index: number) => void;
@@ -38,8 +50,8 @@ interface ResultsDisplayProps {
     onSelectCompetitivePair: (index: number) => void;
     onResetCompetition: () => void;
     gameState: GameState | null;
-    competitiveAnimationState: { isPlaying: boolean; currentStep: number; } | null;
-    setCompetitiveAnimationState: React.Dispatch<React.SetStateAction<{ isPlaying: boolean; currentStep: number; } | null>>;
+    competitiveAnimationState: CompetitiveAnimationState | null;
+    setCompetitiveAnimationState: Dispatch<SetStateAction<CompetitiveAnimationState | null>>;
     onStartCompetitiveAnimation: () => void;
     selectedPathIndex?: number;
     onSelectPath?: (index: number) => void;
@@ -71,14 +83,59 @@ function getCompetitiveModeContent(analysisMode: AnalysisMode) {
     }
 }
 
-const ResultsDisplay: React.FC<ResultsDisplayProps> = (props) => {
+function getSearchNodes(searchQuery: string): string[] {
+    return searchQuery
+        .trim()
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .filter(Boolean);
+}
+
+function countColors(state: GameState | null) {
+    const counts = { blue: 0, red: 0, purple: 0 };
+    if (!state) return counts;
+
+    for (const color of state.values()) {
+        counts[color]++;
+    }
+    return counts;
+}
+
+function getStandardModeContent(analysisMode: AnalysisMode) {
+    switch (analysisMode) {
+        case 'minimumSet':
+            return {
+                size: 'Zero Forcing Number',
+                time: 'Propagation Time',
+                sets: (count: number) => `Found ${count} Minimum Set${count > 1 ? 's' : ''}`,
+                info: 'A Minimum Set is a zero forcing set of the smallest possible size (the Zero Forcing Number).',
+            };
+        case 'minimumTime':
+            return {
+                size: 'Set Size',
+                time: 'Min Propagation Time',
+                sets: (count: number) => `Found ${count} Fastest Set${count > 1 ? 's' : ''}`,
+                info: 'A Fastest Set is a zero forcing set that colors the graph in the minimum number of steps, regardless of its size.',
+            };
+        case 'efficient':
+        default:
+            return {
+                size: 'Zero Forcing Number',
+                time: 'Min Propagation Time',
+                sets: (count: number) => `Found ${count} Efficient Set${count > 1 ? 's' : ''}`,
+                info: 'An Efficient Zero Forcing Set is a minimum set that also achieves the minimum propagation time.',
+            };
+    }
+}
+
+const ResultsDisplay: FC<ResultsDisplayProps> = (props) => {
     if (props.analysisMode === 'competitive' || props.analysisMode === 'simultaneousCompetitive' || props.analysisMode === 'manualDisjoint') {
         return <CompetitiveDisplay {...props} />;
     }
     return <StandardDisplay {...props} />;
 };
 
-const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
+const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
     competitiveResults,
     analysisMode,
     selectedCompetitivePairIndex,
@@ -93,7 +150,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     onExportAllCompetitiveSteps
 }) => {
     const intervalRef = useRef<number | null>(null);
-    const [isInfoExpanded, setIsInfoExpanded] = React.useState(false);
+    const [isInfoExpanded, setIsInfoExpanded] = useState(false);
     const [isExportingSteps, setIsExportingSteps] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [internalSelectedPathIndex, setInternalSelectedPathIndex] = useState(0);
@@ -101,7 +158,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     
     // Use external path index if provided, otherwise use internal state
     const selectedPathIndex = externalSelectedPathIndex !== undefined ? externalSelectedPathIndex : internalSelectedPathIndex;
-    const setSelectedPathIndex = onSelectPath || setInternalSelectedPathIndex;
+    const setSelectedPathIndex = onSelectPath ?? setInternalSelectedPathIndex;
     const { title, pairLabel, emptyStateMessage } = getCompetitiveModeContent(analysisMode);
     const isSimultaneousMode = analysisMode === 'simultaneousCompetitive';
 
@@ -126,45 +183,31 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
         return { complete, incomplete };
     }, [competitiveResults]);
 
-    // Filter results based on sub-tab and search query.
-    // Each pair is transformed to only contain paths matching the active sub-tab.
-    // Pairs with zero matching paths for the active sub-tab are excluded.
-    const filteredPairs = useMemo(() => {
+    // Keep only paths matching the active sub-tab and remember source indexes.
+    const tabFilteredPairs = useMemo(() => {
         if (!competitiveResults) return [];
 
         const isComplete = competitiveSubTab === 'complete';
-
-        // Step 1: Filter each pair's paths by sub-tab, keep only pairs with matching paths
-        const tabFiltered = competitiveResults.results
+        return competitiveResults.results
             .map((pair, i) => {
                 const paths = pair.allPaths && pair.allPaths.length > 0 ? pair.allPaths : [];
                 const matchingPaths = paths.filter(p => isComplete ? p.fillsGraph : !p.fillsGraph);
                 return { ...pair, allPaths: matchingPaths, originalIndex: i };
             })
             .filter(pair => pair.allPaths.length > 0);
+    }, [competitiveResults, competitiveSubTab]);
 
-        // Step 2: Apply search query
-        const query = searchQuery.trim().toLowerCase();
-        if (!query) return tabFiltered;
+    const filteredPairs = useMemo(() => {
+        const searchNodes = getSearchNodes(searchQuery);
+        if (searchNodes.length === 0) return tabFilteredPairs;
 
-        const searchNodes = query.split(/[\s,]+/).filter(n => n.length > 0);
-        if (searchNodes.length === 0) return tabFiltered;
-
-        return tabFiltered.filter(pair => {
+        return tabFilteredPairs.filter(pair => {
             const allNodes = [...pair.setBlue, ...pair.setRed].map(n => n.toLowerCase());
             return searchNodes.every(searchNode => allNodes.includes(searchNode));
         });
-    }, [competitiveResults, searchQuery, competitiveSubTab]);
+    }, [tabFilteredPairs, searchQuery]);
 
-    const visiblePairCountBeforeSearch = useMemo(() => {
-        if (!competitiveResults) return 0;
-        const isComplete = competitiveSubTab === 'complete';
-        const countAfterTab = competitiveResults.results.filter(pair => {
-            const paths = pair.allPaths && pair.allPaths.length > 0 ? pair.allPaths : [];
-            return paths.some(p => (isComplete ? p.fillsGraph : !p.fillsGraph));
-        });
-        return countAfterTab.length;
-    }, [competitiveResults, competitiveSubTab]);
+    const visiblePairCountBeforeSearch = tabFilteredPairs.length;
 
     // Auto-select first visible pair when switching sub-tabs if current selection is not visible
     useEffect(() => {
@@ -203,7 +246,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     useEffect(() => {
         if (competitiveAnimationState?.isPlaying) {
             intervalRef.current = window.setInterval(() => {
-                setCompetitiveAnimationState!(prev => {
+                setCompetitiveAnimationState(prev => {
                     if (!prev || !currentHistory.length) return null;
                     const nextStep = prev.currentStep + 1;
                     if (nextStep >= currentHistory.length) {
@@ -221,13 +264,13 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
 
     const handlePlayPause = () => {
         if (!competitiveAnimationState) onStartCompetitiveAnimation();
-        else setCompetitiveAnimationState!(prev => prev ? { ...prev, isPlaying: !prev.isPlaying } : null);
+        else setCompetitiveAnimationState(prev => prev ? { ...prev, isPlaying: !prev.isPlaying } : null);
     };
 
-    const handlePreviousStep = () => setCompetitiveAnimationState!(prev => prev ? { ...prev, isPlaying: false, currentStep: Math.max(0, prev.currentStep - 1) } : null);
+    const handlePreviousStep = () => setCompetitiveAnimationState(prev => prev ? { ...prev, isPlaying: false, currentStep: Math.max(0, prev.currentStep - 1) } : null);
 
     const handleNextStep = () => {
-        setCompetitiveAnimationState!(prev => {
+        setCompetitiveAnimationState(prev => {
             if (!currentHistory.length) return null;
             if (!prev) return { isPlaying: false, currentStep: 1 };
             return { ...prev, isPlaying: false, currentStep: Math.min(currentHistory.length - 1, prev.currentStep + 1) };
@@ -242,19 +285,6 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
         } finally {
             setIsExportingSteps(false);
         }
-    };
-
-    const countColors = (state: GameState | null) => {
-        if (!state) return { blue: 0, red: 0, purple: 0 };
-        let blue = 0;
-        let red = 0;
-        let purple = 0;
-        for (const color of state.values()) {
-            if (color === 'blue') blue++;
-            if (color === 'red') red++;
-            if (color === 'purple') purple++;
-        }
-        return { blue, red, purple };
     };
 
     const nodeCounts = useMemo(() => countColors(gameState), [gameState]);
@@ -284,74 +314,71 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
             variants={containerVariants}
             initial="hidden"
             animate="visible"
-            className="space-y-5"
+            className="space-y-3 min-w-0"
         >
-            <motion.h2 variants={itemVariants} className="text-lg font-semibold text-slate-700 dark:text-slate-300">{title}</motion.h2>
+            <motion.h2 variants={itemVariants} className="text-sm font-semibold text-slate-700 dark:text-slate-300 leading-snug">{title}</motion.h2>
 
-            <motion.div variants={itemVariants} className={`grid ${isSimultaneousMode ? 'grid-cols-3' : 'grid-cols-2'} gap-4 text-center`}>
+            <motion.div variants={itemVariants} className={`grid ${isSimultaneousMode ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 text-center min-w-0`}>
                 <motion.div
                     variants={statsVariants}
-                    className="bg-blue-100 dark:bg-blue-900/30 p-3 rounded-lg"
+                    className="bg-blue-100 dark:bg-blue-900/30 p-1.5 rounded-md min-w-0"
                 >
-                    <p className="text-sm font-medium text-blue-600 dark:text-blue-400">Blue</p>
+                    <p className="text-[10px] font-medium text-blue-600 dark:text-blue-400">Blue</p>
                     <motion.p
                         key={`blue-${nodeCounts.blue}`}
                         initial={{ scale: 1.2, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        className="text-2xl font-bold text-blue-700 dark:text-blue-300"
+                        className="text-base font-bold text-blue-700 dark:text-blue-300 leading-tight"
                     >
                         {nodeCounts.blue}
                     </motion.p>
-                    <p className="mt-1 text-xs text-blue-600/80 dark:text-blue-300/80">Final</p>
-                    <p className="text-lg font-semibold text-blue-700 dark:text-blue-200">{finalCounts.blue}</p>
+                    <p className="text-[10px] text-blue-600/80 dark:text-blue-300/80">Final {finalCounts.blue}</p>
                 </motion.div>
                 <motion.div
                     variants={statsVariants}
-                    className="bg-red-100 dark:bg-red-900/30 p-3 rounded-lg"
+                    className="bg-red-100 dark:bg-red-900/30 p-1.5 rounded-md min-w-0"
                 >
-                    <p className="text-sm font-medium text-red-600 dark:text-red-400">Red</p>
+                    <p className="text-[10px] font-medium text-red-600 dark:text-red-400">Red</p>
                     <motion.p
                         key={`red-${nodeCounts.red}`}
                         initial={{ scale: 1.2, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        className="text-2xl font-bold text-red-700 dark:text-red-300"
+                        className="text-base font-bold text-red-700 dark:text-red-300 leading-tight"
                     >
                         {nodeCounts.red}
                     </motion.p>
-                    <p className="mt-1 text-xs text-red-600/80 dark:text-red-300/80">Final</p>
-                    <p className="text-lg font-semibold text-red-700 dark:text-red-200">{finalCounts.red}</p>
+                    <p className="text-[10px] text-red-600/80 dark:text-red-300/80">Final {finalCounts.red}</p>
                 </motion.div>
                 {isSimultaneousMode && (
                     <motion.div
                         variants={statsVariants}
-                        className="bg-purple-100 dark:bg-purple-900/30 p-3 rounded-lg"
+                        className="bg-purple-100 dark:bg-purple-900/30 p-1.5 rounded-md min-w-0"
                     >
-                        <p className="text-sm font-medium text-purple-600 dark:text-purple-400">Purple</p>
+                        <p className="text-[10px] font-medium text-purple-600 dark:text-purple-400">Purple</p>
                         <motion.p
                             key={`purple-${nodeCounts.purple}`}
                             initial={{ scale: 1.2, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
-                            className="text-2xl font-bold text-purple-700 dark:text-purple-300"
+                            className="text-base font-bold text-purple-700 dark:text-purple-300 leading-tight"
                         >
                             {nodeCounts.purple}
                         </motion.p>
-                        <p className="mt-1 text-xs text-purple-600/80 dark:text-purple-300/80">Final</p>
-                        <p className="text-lg font-semibold text-purple-700 dark:text-purple-200">{finalCounts.purple}</p>
+                        <p className="text-[10px] text-purple-600/80 dark:text-purple-300/80">Final {finalCounts.purple}</p>
                     </motion.div>
                 )}
             </motion.div>
 
             <motion.div
                 variants={itemVariants}
-                className="bg-slate-50 dark:bg-slate-900 border-l-4 border-slate-400 p-4 rounded-md cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="bg-slate-50 dark:bg-slate-900 border-l-2 border-slate-400 p-2 rounded-md cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 min-w-0"
                 onClick={() => setIsInfoExpanded(!isInfoExpanded)}
             >
                 <div className="flex justify-between items-start">
                     <div className="flex">
                         <div className="flex-shrink-0 pt-0.5">
-                            <InfoIcon className="h-5 w-5 text-slate-500" />
+                            <InfoIcon className="h-3.5 w-3.5 text-slate-500" />
                         </div>
-                        <div className="ml-3">
+                        <div className="ml-2 min-w-0">
                             <AnimatePresence mode="wait">
                                 {isInfoExpanded ? (
                                     <motion.p
@@ -359,7 +386,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                         initial={{ opacity: 0, height: 0 }}
                                         animate={{ opacity: 1, height: 'auto' }}
                                         exit={{ opacity: 0, height: 0 }}
-                                        className="text-sm text-slate-700 dark:text-slate-300"
+                                        className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
                                         {isSimultaneousMode
                                             ? <>Each round, Blue and Red apply every valid <span className="font-semibold">zero force</span> at the same time. If both colors validly force the same uncolored node, neighbor support decides the winner; ties create <span className="font-semibold">purple</span>, which cannot force but counts as support for both colors.</>
@@ -371,7 +398,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                         initial={{ opacity: 0, height: 0 }}
                                         animate={{ opacity: 1, height: 'auto' }}
                                         exit={{ opacity: 0, height: 0 }}
-                                        className="text-sm text-slate-700 dark:text-slate-300"
+                                        className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
                                         {isSimultaneousMode
                                             ? <>Each round resolves simultaneous <span className="font-semibold">zero forces</span>; ties on uncolored nodes become <span className="font-semibold">purple</span>.</>
@@ -385,16 +412,16 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                         animate={{ rotate: isInfoExpanded ? 180 : 0 }}
                         className="ml-2 flex-shrink-0"
                     >
-                        <ChevronDownIcon className="h-5 w-5 text-slate-400" />
+                        <ChevronDownIcon className="h-3.5 w-3.5 text-slate-400" />
                     </motion.div>
                 </div>
             </motion.div>
 
             {/* Complete / Incomplete sub-tabs */}
-            <motion.div variants={itemVariants} className="flex rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
+            <motion.div variants={itemVariants} className="flex rounded-md overflow-hidden border border-slate-200 dark:border-slate-700 min-w-0">
                 <button
                     onClick={() => setCompetitiveSubTab('complete')}
-                    className={`flex-1 py-2 px-3 text-sm font-medium text-center transition-colors relative ${
+                    className={`flex-1 py-1.5 px-1.5 text-xs font-medium text-center transition-colors relative min-w-0 ${
                         competitiveSubTab === 'complete'
                             ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
                             : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -411,7 +438,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 </button>
                 <button
                     onClick={() => setCompetitiveSubTab('incomplete')}
-                    className={`flex-1 py-2 px-3 text-sm font-medium text-center transition-colors relative ${
+                    className={`flex-1 py-1.5 px-1.5 text-xs font-medium text-center transition-colors relative min-w-0 ${
                         competitiveSubTab === 'incomplete'
                             ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400'
                             : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -428,38 +455,36 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                 </button>
             </motion.div>
 
-            <motion.div variants={itemVariants}>
-                <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-semibold text-slate-600 dark:text-slate-400">
+            <motion.div variants={itemVariants} className="min-w-0">
+                <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5 leading-snug">
                         {searchQuery.trim()
                             ? `Found ${filteredPairs.length} of ${visiblePairCountBeforeSearch} ${pairLabel}`
                             : `Found ${visiblePairCountBeforeSearch} ${pairLabel}`}
-                    </h3>
-                </div>
-                <div className="mb-2 relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <SearchIcon className="h-4 w-4 text-slate-400" />
+                </h3>
+                <div className="mb-1.5 relative">
+                    <div className="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none">
+                        <SearchIcon className="h-3.5 w-3.5 text-slate-400" />
                     </div>
                     <input
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search by node ID (e.g., a b c or a,b,c)..."
-                        className="w-full pl-10 pr-10 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                        placeholder="Search nodes..."
+                        className="w-full pl-8 pr-8 py-1.5 text-xs border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-transparent"
                     />
                     {searchQuery && (
                         <button
                             onClick={() => setSearchQuery('')}
-                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                            className="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
                             aria-label="Clear search"
                         >
-                            <XIcon className="h-4 w-4" />
+                            <XIcon className="h-3.5 w-3.5" />
                         </button>
                     )}
                 </div>
-                <div className="max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="max-h-28 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-slate-900 p-1.5 rounded-md border border-slate-200 dark:border-slate-700 space-y-1">
                     {filteredPairs.length === 0 ? (
-                        <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-1.5">
                             {searchQuery.trim()
                                 ? `No ${pairLabel.toLowerCase()} match your search`
                                 : competitiveSubTab === 'complete'
@@ -487,15 +512,15 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                                             onClick={() => onSelectCompetitivePair(originalIndex)}
                                             whileHover={{ scale: 1.01 }}
                                             whileTap={{ scale: 0.99 }}
-                                            className={`flex-1 text-left text-sm font-mono p-2 rounded-md transition-all duration-150 border-2 ${originalIndex === selectedCompetitivePairIndex
-                                                ? 'bg-red-100 dark:bg-red-900/30 border-red-500 shadow-md'
-                                                : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30 shadow-sm'
-                                                }`}
+                                            className={`flex-1 min-w-0 text-left text-xs font-mono p-1.5 rounded-md transition-all duration-150 border ${originalIndex === selectedCompetitivePairIndex
+                                                ? 'bg-red-100 dark:bg-red-900/30 border-red-500'
+                                                : 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/30'
+                                                } break-words`}
                                             aria-current={originalIndex === selectedCompetitivePairIndex}
                                         >
-                                            <span className="font-semibold text-blue-600 dark:text-blue-400">{`{ ${pair.setBlue.join(', ')} }`}</span>
-                                            <span className="font-bold text-slate-600 dark:text-slate-400 mx-1"> vs </span>
-                                            <span className="font-semibold text-red-600 dark:text-red-400">{`{ ${pair.setRed.join(', ')} }`}</span>
+                                            <span className="font-semibold text-blue-600 dark:text-blue-400">{`{${pair.setBlue.join(',')}}`}</span>
+                                            <span className="font-bold text-slate-600 dark:text-slate-400 mx-0.5">vs</span>
+                                            <span className="font-semibold text-red-600 dark:text-red-400">{`{${pair.setRed.join(',')}}`}</span>
                                         </motion.button>
                                     </div>
                                 </div>
@@ -512,75 +537,75 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
                         initial="hidden"
                         animate="visible"
                         exit={{ opacity: 0, y: -10 }}
-                        className="pt-4 border-t border-slate-200 dark:border-slate-700"
+                        className="pt-3 border-t border-slate-200 dark:border-slate-700 min-w-0"
                     >
-                        <h3 className="font-semibold text-slate-600 dark:text-slate-400 mb-3">Propagation Visualization</h3>
-                        <div className="flex items-center justify-between space-x-2">
-                            <div className="flex items-center space-x-2">
+                        <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-400 mb-2">Propagation</h3>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1">
                                 <motion.button
-                                    whileHover={{ scale: 1.1 }}
-                                    whileTap={{ scale: 0.9 }}
+                                    whileHover={{ scale: 1.05 }}
+                                    whileTap={{ scale: 0.95 }}
                                     onClick={onResetCompetition}
-                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    className="p-1.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
                                     aria-label="Reset Animation"
                                     disabled={!competitiveAnimationState || competitiveAnimationState.currentStep === 0}
                                 >
-                                    <RewindIcon className="h-5 w-5" />
+                                    <RewindIcon className="h-4 w-4" />
                                 </motion.button>
                                 <motion.button
-                                    whileHover={{ scale: 1.1 }}
-                                    whileTap={{ scale: 0.9 }}
+                                    whileHover={{ scale: 1.05 }}
+                                    whileTap={{ scale: 0.95 }}
                                     onClick={handlePlayPause}
-                                    className="p-3 rounded-full bg-red-600 text-white hover:bg-red-700 transition shadow-lg"
+                                    className="p-2 rounded-full bg-red-600 text-white hover:bg-red-700 transition"
                                     aria-label={competitiveAnimationState?.isPlaying ? "Pause" : "Play"}
                                 >
-                                    {competitiveAnimationState?.isPlaying ? <PauseIcon className="h-6 w-6" /> : <PlayIcon className="h-6 w-6" />}
+                                    {competitiveAnimationState?.isPlaying ? <PauseIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
                                 </motion.button>
                             </div>
-                            <div className="flex items-center space-x-2">
+                            <div className="flex items-center gap-1">
                                 <motion.button
-                                    whileHover={{ scale: 1.1 }}
-                                    whileTap={{ scale: 0.9 }}
+                                    whileHover={{ scale: 1.05 }}
+                                    whileTap={{ scale: 0.95 }}
                                     onClick={handlePreviousStep}
-                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    className="p-1.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
                                     aria-label="Previous Step"
                                     disabled={!competitiveAnimationState || competitiveAnimationState.currentStep === 0}
                                 >
-                                    <ChevronLeftIcon className="h-5 w-5" />
+                                    <ChevronLeftIcon className="h-4 w-4" />
                                 </motion.button>
-                                <div className="text-center w-16">
-                                    <p className="text-sm text-slate-500 dark:text-slate-400">Step</p>
+                                <div className="text-center min-w-[3rem]">
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Step</p>
                                     <motion.p
                                         key={competitiveAnimationState?.currentStep ?? 0}
                                         initial={{ y: -5, opacity: 0 }}
                                         animate={{ y: 0, opacity: 1 }}
-                                        className="text-xl font-bold text-slate-800 dark:text-slate-200"
+                                        className="text-sm font-bold text-slate-800 dark:text-slate-200"
                                     >
-                                        {competitiveAnimationState?.currentStep ?? 0} / {totalSteps}
+                                        {competitiveAnimationState?.currentStep ?? 0}/{totalSteps}
                                     </motion.p>
                                 </div>
                                 <motion.button
-                                    whileHover={{ scale: 1.1 }}
-                                    whileTap={{ scale: 0.9 }}
+                                    whileHover={{ scale: 1.05 }}
+                                    whileTap={{ scale: 0.95 }}
                                     onClick={handleNextStep}
-                                    className="p-2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
+                                    className="p-1.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition disabled:opacity-50"
                                     aria-label="Next Step"
                                     disabled={!!competitiveAnimationState && competitiveAnimationState.currentStep >= totalSteps}
                                 >
-                                    <ChevronRightIcon className="h-5 w-5" />
+                                    <ChevronRightIcon className="h-4 w-4" />
                                 </motion.button>
                             </div>
                         </div>
                         {onExportAllCompetitiveSteps && (
                             <motion.button
-                                whileHover={{ scale: 1.02 }}
-                                whileTap={{ scale: 0.98 }}
+                                whileHover={{ scale: 1.01 }}
+                                whileTap={{ scale: 0.99 }}
                                 onClick={handleExportAllSteps}
                                 disabled={isExportingSteps || currentHistory.length === 0}
-                                className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition text-sm font-medium disabled:opacity-50"
+                                className="mt-2 w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition text-xs font-medium disabled:opacity-50"
                             >
-                                <FilmIcon className="h-4 w-4" />
-                                {isExportingSteps ? 'Exporting...' : 'Export All Steps as ZIP'}
+                                <FilmIcon className="h-3.5 w-3.5" />
+                                {isExportingSteps ? 'Exporting...' : 'Export steps (ZIP)'}
                             </motion.button>
                         )}
                     </motion.div>
@@ -590,7 +615,7 @@ const CompetitiveDisplay: React.FC<ResultsDisplayProps> = ({
     );
 };
 
-const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, animationState, setAnimationState, analysisMode, selectedSetIndex, onSelectSet, onExportAllStandardSteps }) => {
+const StandardDisplay: FC<ResultsDisplayProps> = ({ results, onAnimate, animationState, setAnimationState, analysisMode, selectedSetIndex, onSelectSet, onExportAllStandardSteps }) => {
     const intervalRef = useRef<number | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [isExportingSteps, setIsExportingSteps] = useState(false);
@@ -603,7 +628,7 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
     useEffect(() => {
         if (animationState?.isPlaying) {
             intervalRef.current = window.setInterval(() => {
-                setAnimationState!(prev => {
+                setAnimationState(prev => {
                     if (!prev) return null;
                     const nextStep = prev.currentStep + 1;
                     if (nextStep >= prev.history.length) {
@@ -620,42 +645,32 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
     }, [animationState?.isPlaying, setAnimationState]);
 
     const selectedResult = results?.results[selectedSetIndex];
+    const indexedResults = useMemo(
+        () => results?.results.map((result, originalIndex) => ({ ...result, originalIndex })) ?? [],
+        [results],
+    );
 
     // Filter results based on search query
     const filteredResults = useMemo(() => {
-        if (!results) return [];
-        const query = searchQuery.trim().toLowerCase();
-        if (!query) return results.results.map((r, i) => ({ ...r, originalIndex: i }));
-        
-        // Split query by spaces and commas, filter out empty strings
-        const searchNodes = query.split(/[\s,]+/).filter(n => n.length > 0);
-        if (searchNodes.length === 0) return results.results.map((r, i) => ({ ...r, originalIndex: i }));
-        
-        return results.results
-            .map((r, i) => ({ ...r, originalIndex: i }))
-            .filter(r => {
-                const setNodes = r.set.map(n => n.toLowerCase());
-                // Check if ALL searched nodes are present (order-independent)
+        const searchNodes = getSearchNodes(searchQuery);
+        if (searchNodes.length === 0) return indexedResults;
+
+        return indexedResults.filter(result => {
+                const setNodes = result.set.map(node => node.toLowerCase());
                 return searchNodes.every(searchNode => setNodes.includes(searchNode));
             });
-    }, [results, searchQuery]);
+    }, [indexedResults, searchQuery]);
 
-    const titles = {
-        efficient: { size: "Zero Forcing Number", time: "Min Propagation Time", sets: (c: number) => `Found ${c} Efficient Set${c > 1 ? 's' : ''}`, info: "An Efficient Zero Forcing Set is a minimum set that also achieves the minimum propagation time." },
-        minimumSet: { size: "Zero Forcing Number", time: "Propagation Time", sets: (c: number) => `Found ${c} Minimum Set${c > 1 ? 's' : ''}`, info: "A Minimum Set is a zero forcing set of the smallest possible size (the Zero Forcing Number)." },
-        minimumTime: { size: "Set Size", time: "Min Propagation Time", sets: (c: number) => `Found ${c} Fastest Set${c > 1 ? 's' : ''}`, info: "A Fastest Set is a zero forcing set that colors the graph in the minimum number of steps, regardless of its size." },
-        competitive: { size: "", time: "", sets: () => "", info: "" }
-    };
-    const currentTitles = titles[analysisMode];
+    const currentTitles = getStandardModeContent(analysisMode);
 
     const handlePlayPause = () => {
         if (!animationState) onAnimate();
-        else setAnimationState!(prev => prev ? { ...prev, isPlaying: !prev.isPlaying } : null);
+        else setAnimationState(prev => prev ? { ...prev, isPlaying: !prev.isPlaying } : null);
     };
-    const handleReset = () => setAnimationState!(prev => prev ? { ...prev, isPlaying: false, currentStep: 0 } : null);
-    const handlePreviousStep = () => setAnimationState!(prev => prev ? { ...prev, isPlaying: false, currentStep: Math.max(0, prev.currentStep - 1) } : null);
+    const handleReset = () => setAnimationState(prev => prev ? { ...prev, isPlaying: false, currentStep: 0 } : null);
+    const handlePreviousStep = () => setAnimationState(prev => prev ? { ...prev, isPlaying: false, currentStep: Math.max(0, prev.currentStep - 1) } : null);
     const handleNextStep = () => {
-        setAnimationState!(prev => {
+        setAnimationState(prev => {
             if (!selectedResult) return null;
             if (!prev) return { isPlaying: false, currentStep: 1, history: selectedResult.history };
             return { ...prev, isPlaying: false, currentStep: Math.min(selectedResult.history.length - 1, prev.currentStep + 1) };
@@ -692,78 +707,76 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
             variants={containerVariants}
             initial="hidden"
             animate="visible"
-            className="space-y-5"
+            className="space-y-3 min-w-0"
         >
-            <motion.h2 variants={itemVariants} className="text-lg font-semibold text-slate-700 dark:text-slate-300">Analysis Results</motion.h2>
+            <motion.h2 variants={itemVariants} className="text-sm font-semibold text-slate-700 dark:text-slate-300">Analysis Results</motion.h2>
             
-            <motion.div variants={itemVariants} className="grid grid-cols-2 gap-4 text-center">
+            <motion.div variants={itemVariants} className="grid grid-cols-2 gap-1.5 text-center min-w-0">
                 <motion.div
                     variants={statsVariants}
-                    className="bg-slate-100 dark:bg-slate-700 p-4 rounded-lg"
+                    className="bg-slate-100 dark:bg-slate-700 p-2 rounded-md min-w-0"
                 >
-                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{currentTitles.size}</p>
+                    <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 leading-tight">{currentTitles.size}</p>
                     <motion.p
                         key={selectedSet.length}
                         initial={{ scale: 1.2, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        className="text-3xl font-bold text-red-600"
+                        className="text-lg font-bold text-red-600"
                     >
                         {selectedSet.length}
                     </motion.p>
                 </motion.div>
                 <motion.div
                     variants={statsVariants}
-                    className="bg-slate-100 dark:bg-slate-700 p-4 rounded-lg"
+                    className="bg-slate-100 dark:bg-slate-700 p-2 rounded-md min-w-0"
                 >
-                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{currentTitles.time}</p>
+                    <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 leading-tight">{currentTitles.time}</p>
                     <motion.p
                         key={propagationTime}
                         initial={{ scale: 1.2, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        className="text-3xl font-bold text-red-600"
+                        className="text-lg font-bold text-red-600"
                     >
                         {propagationTime}
                     </motion.p>
                 </motion.div>
             </motion.div>
             
-            <motion.div variants={itemVariants} className="bg-red-50 dark:bg-red-900/20 border-l-4 border-red-400 p-4 rounded-md">
-                <div className="flex">
-                    <div className="flex-shrink-0"><InfoIcon className="h-5 w-5 text-red-400" /></div>
-                    <div className="ml-3"><p className="text-sm text-red-700 dark:text-red-300">{currentTitles.info}</p></div>
+            <motion.div variants={itemVariants} className="bg-red-50 dark:bg-red-900/20 border-l-2 border-red-400 p-2 rounded-md min-w-0">
+                <div className="flex gap-2">
+                    <div className="flex-shrink-0"><InfoIcon className="h-3.5 w-3.5 text-red-400" /></div>
+                    <p className="text-xs leading-snug text-red-700 dark:text-red-300">{currentTitles.info}</p>
                 </div>
             </motion.div>
             
-            <motion.div variants={itemVariants}>
-                <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-semibold text-slate-600 dark:text-slate-400">
+            <motion.div variants={itemVariants} className="min-w-0">
+                <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5 leading-snug">
                         {searchQuery.trim() 
                             ? `Found ${filteredResults.length} of ${results.results.length} ${currentTitles.sets(results.results.length).replace(/Found \d+ /, '')}`
                             : currentTitles.sets(results.results.length)}
-                    </h3>
-                </div>
-                <div className="mb-2 relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <SearchIcon className="h-4 w-4 text-slate-400" />
+                </h3>
+                <div className="mb-1.5 relative">
+                    <div className="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none">
+                        <SearchIcon className="h-3.5 w-3.5 text-slate-400" />
                     </div>
                     <input
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search by node ID (e.g., a b c or a,b,c)..."
-                        className="w-full pl-10 pr-10 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                        placeholder="Search nodes..."
+                        className="w-full pl-8 pr-8 py-1.5 text-xs border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-transparent"
                     />
                     {searchQuery && (
                         <button
                             onClick={() => setSearchQuery('')}
-                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                            className="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
                             aria-label="Clear search"
                         >
-                            <XIcon className="h-4 w-4" />
+                            <XIcon className="h-3.5 w-3.5" />
                         </button>
                     )}
                 </div>
-                <div className="max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-900 p-2 rounded-md border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="max-h-28 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-slate-900 p-1.5 rounded-md border border-slate-200 dark:border-slate-700 space-y-1">
                     {filteredResults.length === 0 ? (
                         <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-2">No sets match your search</p>
                     ) : (
@@ -775,10 +788,10 @@ const StandardDisplay: React.FC<ResultsDisplayProps> = ({ results, onAnimate, an
                                     initial={{ opacity: 0, x: -10 }}
                                     animate={{ opacity: 1, x: 0 }}
                                     transition={{ delay: i * 0.05 }}
-                                    onClick={() => onSelectSet!(originalIndex)}
+                                    onClick={() => onSelectSet(originalIndex)}
                                     whileHover={{ scale: 1.01 }}
                                     whileTap={{ scale: 0.99 }}
-                                    className={`w-full text-left text-sm text-slate-800 dark:text-slate-200 font-mono p-2 rounded-md transition-all duration-150 ${originalIndex === selectedSetIndex ? 'bg-red-100 dark:bg-red-900/30 ring-2 ring-red-500 shadow-md' : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-sm'}`}
+                                    className={`w-full min-w-0 text-left text-xs text-slate-800 dark:text-slate-200 font-mono p-1.5 rounded-md transition-all duration-150 break-words ${originalIndex === selectedSetIndex ? 'bg-red-100 dark:bg-red-900/30 ring-1 ring-red-500' : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
                                     aria-current={originalIndex === selectedSetIndex}
                                 >
                                     <span className="font-semibold">{`{ ${r.set.join(', ')} }`}</span>

@@ -1,5 +1,5 @@
-
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import type { ChangeEvent, DragEvent, FC } from 'react';
 import type { Graph, AnalysisMode } from '../types';
 import { UploadCloudIcon, MousePointerIcon, PlusCircleIcon, Share2Icon, Trash2Icon, ChevronDownIcon } from './IconComponents';
 
@@ -80,7 +80,81 @@ const analysisModeSections: Array<{
     }
 ];
 
-const GraphInput: React.FC<GraphInputProps> = ({
+// Supports edges ("a-b") and isolated nodes ("a").
+function parseTextToGraph(input: string): Graph {
+    const tokens = input.split(',').map(token => token.trim()).filter(Boolean);
+    const nodeIds = new Set<string>();
+    const edges: Graph['edges'] = [];
+    const seenEdges = new Set<string>();
+
+    for (const token of tokens) {
+        if (!token.includes('-')) {
+            nodeIds.add(token);
+            continue;
+        }
+
+        const [rawSource, rawTarget] = token.split('-');
+        const source = rawSource?.trim();
+        const target = rawTarget?.trim();
+        if (!source || !target) continue;
+
+        nodeIds.add(source);
+        nodeIds.add(target);
+        const edgeKey = `${source}-${target}`;
+        if (seenEdges.has(edgeKey)) continue;
+
+        seenEdges.add(edgeKey);
+        edges.push({ source, target });
+    }
+
+    return {
+        nodes: Array.from(nodeIds, id => ({ id })),
+        edges,
+    };
+}
+
+// Includes isolated nodes so text remains a round-trippable representation.
+function graphToText(graph: Graph): string {
+    const connectedNodeIds = new Set<string>();
+    for (const edge of graph.edges) {
+        connectedNodeIds.add(edge.source);
+        connectedNodeIds.add(edge.target);
+    }
+
+    const edgeTokens = graph.edges.map(edge => `${edge.source}-${edge.target}`);
+    const isolatedNodeIds = graph.nodes
+        .map(node => node.id)
+        .filter(nodeId => !connectedNodeIds.has(nodeId));
+
+    return [...edgeTokens, ...isolatedNodeIds].join(', ');
+}
+
+function haveSameGraphStructure(first: Graph, second: Graph): boolean {
+    const firstNodeIds = new Set(first.nodes.map(node => node.id));
+    const secondNodeIds = new Set(second.nodes.map(node => node.id));
+    if (firstNodeIds.size !== secondNodeIds.size ||
+        [...firstNodeIds].some(nodeId => !secondNodeIds.has(nodeId))) {
+        return false;
+    }
+
+    const firstEdges = new Set(first.edges.map(edge => `${edge.source}-${edge.target}`));
+    const secondEdges = new Set(second.edges.map(edge => `${edge.source}-${edge.target}`));
+    return firstEdges.size === secondEdges.size &&
+        ![...firstEdges].some(edge => !secondEdges.has(edge));
+}
+
+function validateFile(file: File): string | null {
+    if (!ALLOWED_FILE_TYPES.includes(file.type)) {
+        return `Invalid file type "${file.type}". Please upload an image (PNG, JPG, GIF, WebP) or PDF.`;
+    }
+    if (file.size > MAX_FILE_SIZE) {
+        const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+        return `File size (${sizeMB}MB) exceeds the 10MB limit.`;
+    }
+    return null;
+}
+
+const GraphInput: FC<GraphInputProps> = ({
     onGraphUpdate,
     onCalculate,
     onImageAnalysis,
@@ -125,51 +199,6 @@ const GraphInput: React.FC<GraphInputProps> = ({
         setExpandedSections(prev => (prev[activeSection] ? prev : { ...prev, [activeSection]: true }));
     }, [analysisMode]);
 
-    // Parse text into graph. Supports edges ("a-b") and isolated nodes ("a").
-    const parseTextToGraph = useCallback((input: string): Graph => {
-        const tokens = input.split(',').map(s => s.trim()).filter(Boolean);
-        const nodeSet = new Set<string>();
-        const edges: { source: string; target: string }[] = [];
-        const seenEdges = new Set<string>();
-
-        tokens.forEach(token => {
-            if (token.includes('-')) {
-                const [rawSource, rawTarget] = token.split('-');
-                const source = rawSource?.trim();
-                const target = rawTarget?.trim();
-                if (source && target) {
-                    nodeSet.add(source);
-                    nodeSet.add(target);
-                    const key = `${source}-${target}`;
-                    if (!seenEdges.has(key)) {
-                        seenEdges.add(key);
-                        edges.push({ source, target });
-                    }
-                }
-            } else {
-                nodeSet.add(token);
-            }
-        });
-
-        return {
-            nodes: Array.from(nodeSet).map(id => ({ id })),
-            edges
-        };
-    }, []);
-
-    // Convert graph to text format. Includes edges AND any isolated nodes
-    // so the text box is a complete round-trippable representation.
-    const graphToText = useCallback((g: Graph): string => {
-        const connected = new Set<string>();
-        g.edges.forEach(e => {
-            connected.add(e.source);
-            connected.add(e.target);
-        });
-        const isolated = g.nodes.map(n => n.id).filter(id => !connected.has(id));
-        const edgeTokens = g.edges.map(e => `${e.source}-${e.target}`);
-        return [...edgeTokens, ...isolated].join(', ');
-    }, []);
-
     // Sync text when graph changes externally (e.g., from visual editor)
     useEffect(() => {
         // Skip if we're the ones updating the graph from text
@@ -182,29 +211,18 @@ const GraphInput: React.FC<GraphInputProps> = ({
         // subscribing this effect to local text edits.
         const graphText = graphToText(graph);
         setText(prev => (prev === graphText ? prev : graphText));
-    }, [graph, graphToText]);
+    }, [graph]);
 
     // Auto-update graph when text changes (debounced)
     useEffect(() => {
         if (inputMode === 'manual' && debouncedText.trim()) {
             const newGraph = parseTextToGraph(debouncedText);
-            // Only update if the graph actually changed
-            const currentNodes = new Set(graph.nodes.map(n => n.id));
-            const newNodes = new Set(newGraph.nodes.map(n => n.id));
-            const currentEdges = new Set(graph.edges.map(e => `${e.source}-${e.target}`));
-            const newEdges = new Set(newGraph.edges.map(e => `${e.source}-${e.target}`));
-            
-            const nodesChanged = currentNodes.size !== newNodes.size || 
-                [...currentNodes].some(n => !newNodes.has(n));
-            const edgesChanged = currentEdges.size !== newEdges.size || 
-                [...currentEdges].some(e => !newEdges.has(e));
-            
-            if (nodesChanged || edgesChanged) {
+            if (!haveSameGraphStructure(graph, newGraph)) {
                 isUpdatingFromGraph.current = true;
                 onGraphUpdate(newGraph);
             }
         }
-    }, [debouncedText, inputMode, parseTextToGraph, onGraphUpdate, graph]);
+    }, [debouncedText, inputMode, onGraphUpdate, graph]);
 
     const parseAndSetGraph = () => {
         const newGraph = parseTextToGraph(text);
@@ -218,20 +236,8 @@ const GraphInput: React.FC<GraphInputProps> = ({
         }
     };
 
-    const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const handleTextChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
         setText(e.target.value);
-    };
-
-    // File validation function
-    const validateFile = (file: File): string | null => {
-        if (!ALLOWED_FILE_TYPES.includes(file.type)) {
-            return `Invalid file type "${file.type}". Please upload an image (PNG, JPG, GIF, WebP) or PDF.`;
-        }
-        if (file.size > MAX_FILE_SIZE) {
-            const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
-            return `File size (${sizeMB}MB) exceeds the 10MB limit.`;
-        }
-        return null;
     };
 
     // Handle file processing (used by both click and drag-and-drop)
@@ -254,26 +260,25 @@ const GraphInput: React.FC<GraphInputProps> = ({
         }
     }, [onImageAnalysis]);
 
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files[0]) {
-            handleFile(e.target.files[0]);
-        }
+    const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (file) handleFile(file);
     };
 
     // Drag and drop handlers
-    const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    const handleDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
         e.preventDefault();
         e.stopPropagation();
         setIsDragging(true);
     }, []);
 
-    const handleDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    const handleDragLeave = useCallback((e: DragEvent<HTMLDivElement>) => {
         e.preventDefault();
         e.stopPropagation();
         setIsDragging(false);
     }, []);
 
-    const handleDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    const handleDrop = useCallback((e: DragEvent<HTMLDivElement>) => {
         e.preventDefault();
         e.stopPropagation();
         setIsDragging(false);
@@ -303,52 +308,49 @@ const GraphInput: React.FC<GraphInputProps> = ({
     const activeToolClasses = "bg-st-red-600 text-white";
     const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
     const isCompetitiveMode = analysisMode === 'simultaneousCompetitive';
-    const isManualCompetitiveMode =
-        analysisMode === 'manualDisjoint' ||
-        (isCompetitiveMode && competitiveStarterMode === 'manual');
     const manualModeDescription = 'Choose a target color, then click nodes in the graph to build two disjoint starter sets for simultaneous propagation.';
 
     return (
-        <div className="space-y-6">
-            <h2 className="text-lg font-semibold mb-4 text-slate-700 dark:text-slate-200">Define Graph</h2>
+        <div className="space-y-4 min-w-0">
+            <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Define Graph</h2>
 
-            <div className="mb-4">
-                <div className="grid grid-cols-3 border border-slate-200 dark:border-slate-700 rounded-lg p-1 space-x-1 bg-slate-100 dark:bg-slate-800">
-                    <button onClick={() => setInputMode('manual')} className={`p-2 rounded-md text-sm font-medium transition-colors ${inputMode === 'manual' ? activeTabClasses : inactiveTabClasses}`}>
+            <div>
+                <div className="grid grid-cols-3 gap-1 border border-slate-200 dark:border-slate-700 rounded-md p-0.5 bg-slate-100 dark:bg-slate-800">
+                    <button onClick={() => setInputMode('manual')} className={`px-1 py-1.5 rounded text-xs font-medium transition-colors ${inputMode === 'manual' ? activeTabClasses : inactiveTabClasses}`}>
                         Manual
                     </button>
-                    <button onClick={() => setInputMode('visual')} className={`p-2 rounded-md text-sm font-medium transition-colors ${inputMode === 'visual' ? activeTabClasses : inactiveTabClasses}`}>
-                        Visual Editor
+                    <button onClick={() => setInputMode('visual')} className={`px-1 py-1.5 rounded text-xs font-medium transition-colors ${inputMode === 'visual' ? activeTabClasses : inactiveTabClasses}`}>
+                        Visual
                     </button>
-                    <button onClick={() => setInputMode('image')} className={`p-2 rounded-md text-sm font-medium transition-colors ${inputMode === 'image' ? activeTabClasses : inactiveTabClasses}`} disabled={!geminiAvailable}>
-                        From Image
+                    <button onClick={() => setInputMode('image')} className={`px-1 py-1.5 rounded text-xs font-medium transition-colors ${inputMode === 'image' ? activeTabClasses : inactiveTabClasses}`} disabled={!geminiAvailable}>
+                        Image
                     </button>
                 </div>
             </div>
 
             {inputMode === 'manual' && (
-                <div className="space-y-4">
-                    <p className="text-sm text-slate-500 dark:text-slate-400">Enter edges separated by commas (e.g., a-b, b-c).</p>
+                <div className="space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Enter edges separated by commas (e.g., a-b, b-c).</p>
                     <textarea
                         value={text}
                         onChange={handleTextChange}
-                        className="w-full h-28 p-2 border border-slate-300 dark:border-slate-600 rounded-md focus:ring-2 focus:ring-st-red-500 focus:border-st-red-500 transition bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100"
+                        className="w-full h-20 p-2 text-sm border border-slate-300 dark:border-slate-600 rounded-md focus:ring-2 focus:ring-st-red-500 focus:border-st-red-500 transition bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100"
                         placeholder="a-b, b-c, c-d, a-d"
                     />
                 </div>
             )}
 
             {inputMode === 'visual' && (
-                <div className="space-y-4">
-                    <p className="text-sm text-slate-500 dark:text-slate-400">Use the tools below to build your graph on the canvas.</p>
-                    <div className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded-lg">
+                <div className="space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Use the tools below on the canvas.</p>
+                    <div className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-1.5 rounded-md">
                         <div className="flex items-center space-x-1 border border-slate-200 dark:border-slate-600 rounded-md">
-                            <button onClick={() => setVisualEditorTool('select')} className={`p-2 transition-colors rounded-l-md ${visualEditorTool === 'select' ? activeToolClasses : inactiveToolClasses}`} aria-label="Select Tool" title="Select Tool"><MousePointerIcon className="h-5 w-5" /></button>
-                            <button onClick={() => setVisualEditorTool('addNode')} className={`p-2 transition-colors border-l border-slate-200 dark:border-slate-600 ${visualEditorTool === 'addNode' ? activeToolClasses : inactiveToolClasses}`} aria-label="Add Node Tool" title="Add Node"><PlusCircleIcon className="h-5 w-5" /></button>
-                            <button onClick={() => setVisualEditorTool('addEdge')} className={`p-2 transition-colors border-l border-slate-200 dark:border-slate-600 ${visualEditorTool === 'addEdge' ? activeToolClasses : inactiveToolClasses}`} aria-label="Add Edge Tool" title="Add Edge"><Share2Icon className="h-5 w-5" /></button>
-                            <button onClick={() => setVisualEditorTool('remove')} className={`p-2 transition-colors border-l border-slate-200 dark:border-slate-600 rounded-r-md ${visualEditorTool === 'remove' ? activeToolClasses : inactiveToolClasses}`} aria-label="Remove Tool" title="Remove Node/Edge"><Trash2Icon className="h-5 w-5" /></button>
+                            <button onClick={() => setVisualEditorTool('select')} className={`p-1.5 transition-colors rounded-l-md ${visualEditorTool === 'select' ? activeToolClasses : inactiveToolClasses}`} aria-label="Select Tool" title="Select Tool"><MousePointerIcon className="h-4 w-4" /></button>
+                            <button onClick={() => setVisualEditorTool('addNode')} className={`p-1.5 transition-colors border-l border-slate-200 dark:border-slate-600 ${visualEditorTool === 'addNode' ? activeToolClasses : inactiveToolClasses}`} aria-label="Add Node Tool" title="Add Node"><PlusCircleIcon className="h-4 w-4" /></button>
+                            <button onClick={() => setVisualEditorTool('addEdge')} className={`p-1.5 transition-colors border-l border-slate-200 dark:border-slate-600 ${visualEditorTool === 'addEdge' ? activeToolClasses : inactiveToolClasses}`} aria-label="Add Edge Tool" title="Add Edge"><Share2Icon className="h-4 w-4" /></button>
+                            <button onClick={() => setVisualEditorTool('remove')} className={`p-1.5 transition-colors border-l border-slate-200 dark:border-slate-600 rounded-r-md ${visualEditorTool === 'remove' ? activeToolClasses : inactiveToolClasses}`} aria-label="Remove Tool" title="Remove Node/Edge"><Trash2Icon className="h-4 w-4" /></button>
                         </div>
-                        <button onClick={handleClearGraph} className="p-2 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-st-red-500 hover:text-white border border-slate-200 dark:border-slate-600 rounded-md transition-colors" aria-label="Clear Graph" title="Remove Whole Graph"><Trash2Icon className="h-5 w-5" /></button>
+                        <button onClick={handleClearGraph} className="p-1.5 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-st-red-500 hover:text-white border border-slate-200 dark:border-slate-600 rounded-md transition-colors" aria-label="Clear Graph" title="Remove Whole Graph"><Trash2Icon className="h-4 w-4" /></button>
                     </div>
                 </div>
             )}
@@ -357,7 +359,7 @@ const GraphInput: React.FC<GraphInputProps> = ({
                 <div className="space-y-3">
                     <p className="text-sm text-slate-500 dark:text-slate-400">Upload an image or PDF of a graph for Gemini to analyze.</p>
                     <div
-                        className={`border-2 border-dashed rounded-lg p-8 text-center transition-all duration-200 ${
+                        className={`border-2 border-dashed rounded-md p-4 text-center transition-all duration-200 ${
                             isCalculating 
                                 ? 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 cursor-wait' 
                                 : isDragging 
@@ -371,7 +373,7 @@ const GraphInput: React.FC<GraphInputProps> = ({
                     >
                         {isCalculating ? (
                             <>
-                                <svg className="animate-spin mx-auto h-12 w-12 text-st-red-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                <svg className="animate-spin mx-auto h-8 w-8 text-st-red-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                 </svg>
@@ -384,14 +386,14 @@ const GraphInput: React.FC<GraphInputProps> = ({
                             </>
                         ) : isDragging ? (
                             <>
-                                <UploadCloudIcon className="mx-auto h-12 w-12 text-st-red-500" />
+                                <UploadCloudIcon className="mx-auto h-8 w-8 text-st-red-500" />
                                 <p className="mt-2 text-sm font-semibold text-st-red-600 dark:text-st-red-400">
                                     Drop your file here
                                 </p>
                             </>
                         ) : (
                             <>
-                                <UploadCloudIcon className="mx-auto h-12 w-12 text-slate-400" />
+                                <UploadCloudIcon className="mx-auto h-8 w-8 text-slate-400" />
                                 <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
                                     <span className="font-semibold text-st-red-600 dark:text-st-red-400">Click to upload</span> or drag and drop
                                 </p>
@@ -413,32 +415,32 @@ const GraphInput: React.FC<GraphInputProps> = ({
                 </div>
             )}
 
-            <div className="space-y-4 pt-4 mt-4 border-t border-slate-200 dark:border-slate-700">
-                <h3 className="text-base font-medium text-slate-700 dark:text-slate-200">Analysis Mode</h3>
-                <div className="space-y-3">
+            <div className="space-y-2 pt-3 mt-2 border-t border-slate-200 dark:border-slate-700">
+                <h3 className="text-sm font-medium text-slate-700 dark:text-slate-200">Analysis Mode</h3>
+                <div className="space-y-2">
                     {analysisModeSections.map(section => (
                         <div key={section.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/60">
                             <button
                                 type="button"
                                 onClick={() => toggleAnalysisSection(section.id)}
-                                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
+                                className="flex w-full items-center justify-between gap-2 px-2 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
                                 aria-expanded={expandedSections[section.id]}
                             >
-                                <p className="font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
-                                <ChevronDownIcon className={`h-5 w-5 shrink-0 text-slate-400 transition-transform ${expandedSections[section.id] ? 'rotate-0' : '-rotate-90'}`} />
+                                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
+                                <ChevronDownIcon className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expandedSections[section.id] ? 'rotate-0' : '-rotate-90'}`} />
                             </button>
 
                             {expandedSections[section.id] && (
-                                <div className="space-y-2 border-t border-slate-200 p-3 dark:border-slate-700">
+                                <div className="space-y-1.5 border-t border-slate-200 p-2 dark:border-slate-700">
                                     {section.modes.map(mode => (
                                         <button
                                             key={mode.value}
                                             type="button"
                                             onClick={() => setAnalysisMode(mode.value)}
-                                            className={`w-full rounded-lg border p-3 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                                            className={`w-full rounded-md border p-2 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
                                         >
-                                            <span className={`font-semibold ${analysisMode === mode.value ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{mode.label}</span>
-                                            <p className={`text-sm ${analysisMode === mode.value ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>{mode.description}</p>
+                                            <span className={`text-sm font-semibold ${analysisMode === mode.value ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{mode.label}</span>
+                                            <p className={`text-xs leading-snug ${analysisMode === mode.value ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>{mode.description}</p>
                                         </button>
                                     ))}
                                 </div>
@@ -449,14 +451,14 @@ const GraphInput: React.FC<GraphInputProps> = ({
             </div>
 
             {isCompetitiveMode && (
-                <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/60">
+                <div className="space-y-2 rounded-md border border-slate-200 dark:border-slate-700 p-2 bg-slate-50 dark:bg-slate-800/60">
                     <div className="space-y-2">
                         <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Starter Selection</p>
                         <div className="grid grid-cols-2 gap-2">
                             <button
                                 onClick={() => setCompetitiveStarterMode('automatic')}
                                 type="button"
-                                className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${competitiveStarterMode === 'automatic'
+                                className={`rounded-md px-2 py-1.5 text-xs font-medium border transition-colors ${competitiveStarterMode === 'automatic'
                                     ? 'bg-st-red-100 dark:bg-st-red-900/40 border-st-red-300 dark:border-st-red-700 text-st-red-800 dark:text-st-red-200'
                                     : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
                                     }`}
@@ -466,7 +468,7 @@ const GraphInput: React.FC<GraphInputProps> = ({
                             <button
                                 onClick={() => setCompetitiveStarterMode('manual')}
                                 type="button"
-                                className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${competitiveStarterMode === 'manual'
+                                className={`rounded-md px-2 py-1.5 text-xs font-medium border transition-colors ${competitiveStarterMode === 'manual'
                                     ? 'bg-st-red-100 dark:bg-st-red-900/40 border-st-red-300 dark:border-st-red-700 text-st-red-800 dark:text-st-red-200'
                                     : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
                                     }`}
@@ -484,21 +486,21 @@ const GraphInput: React.FC<GraphInputProps> = ({
                             <div className="grid grid-cols-2 gap-2">
                                 <button
                                     onClick={() => setManualSelectionTarget('blue')}
-                                    className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${manualSelectionTarget === 'blue'
+                                    className={`rounded-md px-2 py-1.5 text-xs font-medium border transition-colors ${manualSelectionTarget === 'blue'
                                         ? 'bg-blue-100 dark:bg-blue-900/40 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200'
                                         : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
                                         }`}
                                 >
-                                    Select Blue Nodes
+                                    Blue
                                 </button>
                                 <button
                                     onClick={() => setManualSelectionTarget('red')}
-                                    className={`rounded-md px-3 py-2 text-sm font-medium border transition-colors ${manualSelectionTarget === 'red'
+                                    className={`rounded-md px-2 py-1.5 text-xs font-medium border transition-colors ${manualSelectionTarget === 'red'
                                         ? 'bg-red-100 dark:bg-red-900/40 border-red-300 dark:border-red-700 text-red-800 dark:text-red-200'
                                         : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
                                         }`}
                                 >
-                                    Select Red Nodes
+                                    Red
                                 </button>
                             </div>
                             <div className="text-xs space-y-1 text-slate-600 dark:text-slate-300">
@@ -508,7 +510,7 @@ const GraphInput: React.FC<GraphInputProps> = ({
                             <button
                                 onClick={onClearManualSets}
                                 type="button"
-                                className="w-full rounded-md border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                                className="w-full rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                             >
                                 Clear Manual Selections
                             </button>
@@ -520,7 +522,7 @@ const GraphInput: React.FC<GraphInputProps> = ({
             <button
                 onClick={handleAnalyze}
                 disabled={isCalculating || (inputMode === 'manual' && text.trim() === '') || (inputMode !== 'manual' && graph.nodes.length === 0)}
-                className="mt-6 w-full bg-st-red-700 text-white font-semibold py-2 px-4 rounded-lg hover:bg-st-red-800 disabled:bg-slate-400 disabled:cursor-not-allowed flex items-center justify-center transition-all duration-200 ease-in-out transform hover:scale-105 disabled:scale-100 whitespace-nowrap"
+                className="mt-3 w-full bg-st-red-700 text-white text-sm font-semibold py-2 px-3 rounded-md hover:bg-st-red-800 disabled:bg-slate-400 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
             >
                 {isCalculating ? (
                     <>

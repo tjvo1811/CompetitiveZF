@@ -28,7 +28,6 @@ interface GraphDisplayProps {
     playModeState: { isActive: boolean; currentStep: number; userPath: GameState[] } | null;
     setPlayModeState: React.Dispatch<React.SetStateAction<{ isActive: boolean; currentStep: number; userPath: GameState[] } | null>>;
     selectedCompetitivePair: CompetitiveResultDetail | null | undefined;
-    selectedPathIndex: number;
     manualSelectionTarget: NodeColor;
     onManualSetNodeToggle: (nodeId: string) => void;
     transparentBg: boolean;
@@ -54,7 +53,6 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     playModeState,
     setPlayModeState,
     selectedCompetitivePair,
-    selectedPathIndex,
     manualSelectionTarget,
     onManualSetNodeToggle,
     transparentBg,

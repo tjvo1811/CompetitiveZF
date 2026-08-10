@@ -1,9 +1,9 @@
-
-import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import type { FC } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { Moon, Sun } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState, NodeColor, CompetitiveResultDetail } from './types';
+import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState } from './types';
 import { getGraphFromImage } from './services/geminiService';
 import GraphInput from './components/GraphInput';
 import GraphDisplay from './components/GraphDisplay';
@@ -14,7 +14,7 @@ import { GraphPresets } from './components/GraphPresets';
 import { useAppStore } from './stores/appStore';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
-import { exportAllSteps as exportAllStepsUtil, svgToPng, downloadBlob } from './utils/exportGraph';
+import { exportAllSteps as exportAllStepsUtil } from './utils/exportGraph';
 
 
 const DEFAULT_GRAPH: Graph = {
@@ -38,12 +38,36 @@ const analysisModeLabels: Record<AnalysisMode, string> = {
     manualDisjoint: 'Manual Disjoint Sets',
 };
 
-const App: React.FC = () => {
+const competitiveNodeColors: Record<string, string> = {
+    blue: '#2563eb',
+    red: '#dc2626',
+    purple: '#9333ea',
+};
+
+function setSvgNodeFills(
+    nodeElements: NodeListOf<SVGGElement>,
+    getFill: (nodeId: string) => string,
+) {
+    nodeElements.forEach(nodeElement => {
+        const circle = nodeElement.querySelector('circle');
+        const text = nodeElement.querySelector('text');
+        if (!circle || !text) return;
+
+        circle.setAttribute('fill', getFill(text.textContent || ''));
+    });
+}
+
+function toggleNode(nodeIds: string[], nodeId: string): string[] {
+    return nodeIds.includes(nodeId)
+        ? nodeIds.filter(id => id !== nodeId)
+        : [...nodeIds, nodeId];
+}
+
+const App: FC = () => {
     // App store
     const {
         theme,
         toggleTheme,
-        animationSpeed,
     } = useAppStore();
 
     // Graph state with undo/redo
@@ -79,7 +103,7 @@ const App: React.FC = () => {
     const [sidebarTab, setSidebarTab] = useState<'input' | 'results'>('input');
     const [manualBlueSet, setManualBlueSet] = useState<string[]>([]);
     const [manualRedSet, setManualRedSet] = useState<string[]>([]);
-    const [manualSelectionTarget, setManualSelectionTarget] = useState<NodeColor>('blue');
+    const [manualSelectionTarget, setManualSelectionTarget] = useState<'blue' | 'red'>('blue');
     const [transparentBg, setTransparentBg] = useState(false);
     const graphSvgRef = useRef<SVGSVGElement | null>(null);
     const svgRefCallback = useCallback((el: SVGSVGElement | null) => {
@@ -88,15 +112,15 @@ const App: React.FC = () => {
 
     const ai = useMemo(() => {
         const apiKey = process.env.API_KEY;
-        if (apiKey) {
-            console.log("Gemini API key loaded successfully");
-            return new GoogleGenAI({ apiKey });
-        } else {
+        if (!apiKey) {
             console.warn("Gemini API key not found. Please check your .env.local file.");
             return null;
         }
+
+        console.log("Gemini API key loaded successfully");
+        return new GoogleGenAI({ apiKey });
     }, []);
-    const workerRef = React.useRef<Worker | null>(null);
+    const workerRef = useRef<Worker | null>(null);
 
     // Keep older persisted modes aligned with the current UI.
     useEffect(() => {
@@ -165,7 +189,7 @@ const App: React.FC = () => {
         setError(null);
     }, []);
 
-    const calculationIdRef = React.useRef(0);
+    const calculationIdRef = useRef(0);
 
     // Worker setup
     useEffect(() => {
@@ -275,7 +299,7 @@ const App: React.FC = () => {
             setCalculationState('idle');
         } catch (e: any) {
             // Use the error message directly - it should already be specific from geminiService
-            let errorMessage = e?.message || "Failed to analyze image. Please check the browser console for more details.";
+            const errorMessage = e?.message || "Failed to analyze image. Please check the browser console for more details.";
             
             // Log the full error for debugging
             console.error("Image analysis error:", e);
@@ -303,12 +327,12 @@ const App: React.FC = () => {
 
     const handleManualSetNodeToggle = useCallback((nodeId: string) => {
         if (manualSelectionTarget === 'blue') {
-            setManualBlueSet(prev => prev.includes(nodeId) ? prev.filter(id => id !== nodeId) : [...prev, nodeId]);
+            setManualBlueSet(prev => toggleNode(prev, nodeId));
             setManualRedSet(prev => prev.filter(id => id !== nodeId));
             return;
         }
 
-        setManualRedSet(prev => prev.includes(nodeId) ? prev.filter(id => id !== nodeId) : [...prev, nodeId]);
+        setManualRedSet(prev => toggleNode(prev, nodeId));
         setManualBlueSet(prev => prev.filter(id => id !== nodeId));
     }, [manualSelectionTarget]);
 
@@ -321,8 +345,8 @@ const App: React.FC = () => {
         setSelectedPathIndex(0);
     }, []);
 
-    const selectedResult: ResultDetail | undefined = useMemo(() => results?.results[selectedSetIndex], [results, selectedSetIndex]);
-    const selectedCompetitivePair = useMemo(() => competitiveResults?.results[selectedCompetitivePairIndex], [competitiveResults, selectedCompetitivePairIndex]);
+    const selectedResult: ResultDetail | undefined = results?.results[selectedSetIndex];
+    const selectedCompetitivePair = competitiveResults?.results[selectedCompetitivePairIndex];
     const isManualCompetitiveMode = analysisMode === 'manualDisjoint';
     const isIntegratedManualCompetitiveMode =
         (analysisMode === 'competitive' || analysisMode === 'simultaneousCompetitive') && competitiveStarterMode === 'manual';
@@ -369,29 +393,17 @@ const App: React.FC = () => {
         const svg = graphSvgRef.current;
         if (!svg || history.length === 0) return;
 
-        const nodeElements = svg.querySelectorAll('g > g > g');
+        const nodeElements = svg.querySelectorAll<SVGGElement>('g > g > g');
 
         const applyStep = (stepIndex: number) => {
             const coloredSet = new Set(history[stepIndex]);
-            nodeElements.forEach((g) => {
-                const circle = g.querySelector('circle');
-                const text = g.querySelector('text');
-                if (!circle || !text) return;
-                const nodeId = text.textContent || '';
-                circle.setAttribute('fill', coloredSet.has(nodeId) ? '#334155' : '#fca5a5');
-            });
+            setSvgNodeFills(nodeElements, nodeId => coloredSet.has(nodeId) ? '#334155' : '#fca5a5');
         };
 
         const currentStep = animationState?.currentStep ?? 0;
         const restoreState = () => {
             const restoreSet = new Set(history[currentStep] || selectedResult?.set || []);
-            nodeElements.forEach((g) => {
-                const circle = g.querySelector('circle');
-                const text = g.querySelector('text');
-                if (!circle || !text) return;
-                const nodeId = text.textContent || '';
-                circle.setAttribute('fill', restoreSet.has(nodeId) ? '#334155' : '#fca5a5');
-            });
+            setSvgNodeFills(nodeElements, nodeId => restoreSet.has(nodeId) ? '#334155' : '#fca5a5');
         };
 
         await exportAllStepsUtil(svg, history.length, applyStep, restoreState, {
@@ -404,23 +416,13 @@ const App: React.FC = () => {
         const svg = graphSvgRef.current;
         if (!svg || history.length === 0) return;
 
-        const nodeElements = svg.querySelectorAll('g > g > g');
-
-        const colorMap: Record<string, string> = {
-            blue: '#2563eb',
-            red: '#dc2626',
-            purple: '#9333ea',
-        };
+        const nodeElements = svg.querySelectorAll<SVGGElement>('g > g > g');
 
         const applyStep = (stepIndex: number) => {
             const gameState = history[stepIndex];
-            nodeElements.forEach((g) => {
-                const circle = g.querySelector('circle');
-                const text = g.querySelector('text');
-                if (!circle || !text) return;
-                const nodeId = text.textContent || '';
+            setSvgNodeFills(nodeElements, nodeId => {
                 const color = gameState.get(nodeId);
-                circle.setAttribute('fill', color ? colorMap[color] || '#e5e7eb' : '#e5e7eb');
+                return color ? competitiveNodeColors[color] || '#e5e7eb' : '#e5e7eb';
             });
         };
 
@@ -428,13 +430,9 @@ const App: React.FC = () => {
         const restoreState = () => {
             const restoreGameState = history[currentStep] || history[0];
             if (!restoreGameState) return;
-            nodeElements.forEach((g) => {
-                const circle = g.querySelector('circle');
-                const text = g.querySelector('text');
-                if (!circle || !text) return;
-                const nodeId = text.textContent || '';
+            setSvgNodeFills(nodeElements, nodeId => {
                 const color = restoreGameState.get(nodeId);
-                circle.setAttribute('fill', color ? colorMap[color] || '#e5e7eb' : '#e5e7eb');
+                return color ? competitiveNodeColors[color] || '#e5e7eb' : '#e5e7eb';
             });
         };
 
@@ -532,19 +530,19 @@ const App: React.FC = () => {
             <div className={`flex-grow flex flex-col ${theme === 'dark' ? 'dark bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-800'}`}>
             {/* Main content */}
             <main className="flex-grow w-full max-w-screen-2xl mx-auto p-4 sm:p-6 lg:p-8">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full min-w-0">
                     {/* Sidebar */}
-                    <div className="lg:col-span-3 space-y-6">
-                                <div className="card overflow-hidden">
+                    <div className="lg:col-span-3 space-y-4 min-w-0">
+                                <div className="card overflow-hidden min-w-0">
                                     <div className="flex border-b border-slate-200 dark:border-slate-700">
                                         <button
                                             onClick={() => setSidebarTab('input')}
-                                            className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors relative ${sidebarTab === 'input'
+                                            className={`flex-1 py-2 px-2 text-xs font-medium text-center transition-colors relative min-w-0 ${sidebarTab === 'input'
                                                 ? 'bg-white dark:bg-slate-800 text-st-red-700 dark:text-st-red-400'
                                                 : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                                 }`}
                                         >
-                                            Input & Settings
+                                            Input
                                             {sidebarTab === 'input' && (
                                                 <motion.div
                                                     layoutId="activeTab"
@@ -556,7 +554,7 @@ const App: React.FC = () => {
                                         <button
                                             onClick={() => setSidebarTab('results')}
                                             disabled={!results && !competitiveResults}
-                                            className={`flex-1 py-3 px-4 text-sm font-medium text-center transition-colors relative ${sidebarTab === 'results'
+                                            className={`flex-1 py-2 px-2 text-xs font-medium text-center transition-colors relative min-w-0 ${sidebarTab === 'results'
                                                 ? 'bg-white dark:bg-slate-800 text-st-red-700 dark:text-st-red-400'
                                                 : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed'
                                                 }`}
@@ -572,7 +570,7 @@ const App: React.FC = () => {
                                         </button>
                                     </div>
 
-                                    <div className="p-0 relative overflow-hidden">
+                                    <div className="p-0 relative overflow-hidden min-w-0">
                                         <AnimatePresence mode="wait">
                                             {sidebarTab === 'input' && (
                                                 <motion.div
@@ -581,7 +579,7 @@ const App: React.FC = () => {
                                                     animate={{ opacity: 1, x: 0 }}
                                                     exit={{ opacity: 0, x: 10 }}
                                                     transition={{ duration: 0.2 }}
-                                                    className="p-6 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto"
+                                                    className="p-3 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto overflow-x-hidden min-w-0"
                                                 >
                                                     <GraphInput
                                                         onGraphUpdate={handleGraphUpdate}
@@ -610,7 +608,7 @@ const App: React.FC = () => {
                                                                 initial={{ opacity: 0, y: -10 }}
                                                                 animate={{ opacity: 1, y: 0 }}
                                                                 exit={{ opacity: 0, y: -10 }}
-                                                                className="mt-4 bg-red-100 dark:bg-red-900/30 border-l-4 border-red-500 text-red-700 dark:text-red-300 p-4 rounded-md"
+                                                                className="mt-3 bg-red-100 dark:bg-red-900/30 border-l-4 border-red-500 text-red-700 dark:text-red-300 p-3 rounded-md text-sm"
                                                                 role="alert"
                                                             >
                                                                 <p className="font-bold">Error</p>
@@ -628,7 +626,7 @@ const App: React.FC = () => {
                                                     animate={{ opacity: 1, x: 0 }}
                                                     exit={{ opacity: 0, x: -10 }}
                                                     transition={{ duration: 0.2 }}
-                                                    className="p-6 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto"
+                                                    className="p-3 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto overflow-x-hidden min-w-0"
                                                 >
                                                     <ResultsDisplay
                                                         results={results}
@@ -704,7 +702,6 @@ const App: React.FC = () => {
                                 playModeState={playModeState}
                                 setPlayModeState={setPlayModeState}
                                 selectedCompetitivePair={selectedCompetitivePair}
-                                selectedPathIndex={selectedPathIndex}
                                 manualSelectionTarget={manualSelectionTarget}
                                 onManualSetNodeToggle={handleManualSetNodeToggle}
                                 transparentBg={transparentBg}
