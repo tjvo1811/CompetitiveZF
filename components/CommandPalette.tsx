@@ -289,13 +289,6 @@ export function useCommandPalette(options: {
             category: 'Input Mode',
             action: () => options.onSetInputMode('visual'),
         },
-        {
-            id: 'mode-image',
-            label: options.inputMode === 'image' ? '✓ From Image' : 'From Image',
-            category: 'Input Mode',
-            action: () => options.onSetInputMode('image'),
-        },
-
         // Analysis Modes
         {
             id: 'analysis-efficient',
@@ -316,10 +309,10 @@ export function useCommandPalette(options: {
             action: () => options.onSetAnalysisMode('minimumTime'),
         },
         {
-            id: 'analysis-simultaneous',
-            label: options.analysisMode === 'simultaneousCompetitive' ? '✓ Simultaneous Propagation Analysis' : 'Simultaneous Propagation Analysis',
-            category: 'Simultaneous Analysis',
-            action: () => options.onSetAnalysisMode('simultaneousCompetitive'),
+            id: 'analysis-competitive',
+            label: options.analysisMode === 'competitive' ? '✓ Competitive Zero Forcing Analysis' : 'Competitive Zero Forcing Analysis',
+            category: 'Competitive Analysis',
+            action: () => options.onSetAnalysisMode('competitive'),
         },
     ];
 
@@ -332,4 +325,3 @@ export function useCommandPalette(options: {
 }
 
 export default CommandPalette;
-

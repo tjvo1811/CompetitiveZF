@@ -46,14 +46,11 @@ function useDebounce<T>(value: T, delay: number): T {
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const ALLOWED_FILE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'application/pdf'];
 
-type AnalysisModeSectionId = 'standard' | 'competitive';
-
-const competitiveAnalysisModes: AnalysisMode[] = ['simultaneousCompetitive', 'manualDisjoint'];
-
 const analysisModeSections: Array<{
-    id: AnalysisModeSectionId;
+    id: 'standard' | 'competitive';
     title: string;
     description: string;
+    collapsible: boolean;
     modes: Array<{
         value: AnalysisMode;
         label: string;
@@ -64,6 +61,7 @@ const analysisModeSections: Array<{
         id: 'standard',
         title: 'Standard Zero Forcing',
         description: 'Single-set zero forcing analyses.',
+        collapsible: true,
         modes: [
             { value: 'efficient', label: 'Efficient Set', description: 'Smallest size & fastest time.' },
             { value: 'minimumSet', label: 'Minimum Set', description: 'Smallest size (Zero Forcing Number).' },
@@ -72,10 +70,11 @@ const analysisModeSections: Array<{
     },
     {
         id: 'competitive',
-        title: 'Simultaneous Propagation',
-        description: 'Two-set propagation resolved at the same time.',
+        title: 'Competitive Zero Forcing',
+        description: 'Two colors take turns forcing across the graph.',
+        collapsible: false,
         modes: [
-            { value: 'simultaneousCompetitive', label: 'Simultaneous Propagation', description: 'Both colors force simultaneously; ties create purple nodes.' }
+            { value: 'competitive', label: 'Competitive Zero Forcing', description: 'Blue and Red alternate legal forcing moves.' }
         ]
     }
 ];
@@ -179,25 +178,14 @@ const GraphInput: FC<GraphInputProps> = ({
     const fileInputRef = useRef<HTMLInputElement>(null);
     const debouncedText = useDebounce(text, 300);
     const isUpdatingFromGraph = useRef(false);
-    const [expandedSections, setExpandedSections] = useState<Record<AnalysisModeSectionId, boolean>>(() => ({
-        standard: false,
+    const [expandedSections, setExpandedSections] = useState<Record<'standard' | 'competitive', boolean>>({
+        standard: true,
         competitive: true
-    }));
-    const hasInitializedExpandedSections = useRef(false);
-    
+    });
     // Image upload states
     const [isDragging, setIsDragging] = useState(false);
     const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
     const [fileError, setFileError] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (!hasInitializedExpandedSections.current) {
-            hasInitializedExpandedSections.current = true;
-            return;
-        }
-        const activeSection: AnalysisModeSectionId = competitiveAnalysisModes.includes(analysisMode) ? 'competitive' : 'standard';
-        setExpandedSections(prev => (prev[activeSection] ? prev : { ...prev, [activeSection]: true }));
-    }, [analysisMode]);
 
     // Sync text when graph changes externally (e.g., from visual editor)
     useEffect(() => {
@@ -298,32 +286,28 @@ const GraphInput: FC<GraphInputProps> = ({
         }
     };
 
-    const toggleAnalysisSection = (sectionId: AnalysisModeSectionId) => {
-        setExpandedSections(prev => ({ ...prev, [sectionId]: !prev[sectionId] }));
-    };
-
     const activeTabClasses = "bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-st-red-600 dark:text-st-red-400";
     const inactiveTabClasses = "bg-slate-50 dark:bg-slate-800 border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200";
 
     const activeToolClasses = "bg-st-red-600 text-white";
     const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
-    const isCompetitiveMode = analysisMode === 'simultaneousCompetitive';
-    const manualModeDescription = 'Choose a target color, then click nodes in the graph to build two disjoint starter sets for simultaneous propagation.';
+    const isCompetitiveMode = analysisMode === 'competitive';
+    const manualModeDescription = 'Choose a target color, then click nodes in the graph to build two disjoint starter sets for competitive forcing.';
+    const toggleAnalysisSection = (sectionId: 'standard' | 'competitive') => {
+        setExpandedSections(prev => ({ ...prev, [sectionId]: !prev[sectionId] }));
+    };
 
     return (
         <div className="space-y-4 min-w-0">
             <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Define Graph</h2>
 
             <div>
-                <div className="grid grid-cols-3 gap-1 border border-slate-200 dark:border-slate-700 rounded-md p-0.5 bg-slate-100 dark:bg-slate-800">
+                <div className="grid grid-cols-2 gap-1 border border-slate-200 dark:border-slate-700 rounded-md p-0.5 bg-slate-100 dark:bg-slate-800">
                     <button onClick={() => setInputMode('manual')} className={`px-1 py-1.5 rounded text-xs font-medium transition-colors ${inputMode === 'manual' ? activeTabClasses : inactiveTabClasses}`}>
                         Manual
                     </button>
                     <button onClick={() => setInputMode('visual')} className={`px-1 py-1.5 rounded text-xs font-medium transition-colors ${inputMode === 'visual' ? activeTabClasses : inactiveTabClasses}`}>
                         Visual
-                    </button>
-                    <button onClick={() => setInputMode('image')} className={`px-1 py-1.5 rounded text-xs font-medium transition-colors ${inputMode === 'image' ? activeTabClasses : inactiveTabClasses}`} disabled={!geminiAvailable}>
-                        Image
                     </button>
                 </div>
             </div>
@@ -418,7 +402,7 @@ const GraphInput: FC<GraphInputProps> = ({
             <div className="space-y-2 pt-3 mt-2 border-t border-slate-200 dark:border-slate-700">
                 <h3 className="text-sm font-medium text-slate-700 dark:text-slate-200">Analysis Mode</h3>
                 <div className="space-y-2">
-                    {analysisModeSections.map(section => (
+                    {analysisModeSections.map(section => section.collapsible ? (
                         <div key={section.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/60">
                             <button
                                 type="button"
@@ -426,7 +410,10 @@ const GraphInput: FC<GraphInputProps> = ({
                                 className="flex w-full items-center justify-between gap-2 px-2 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
                                 aria-expanded={expandedSections[section.id]}
                             >
-                                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
+                                <div>
+                                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
+                                    <p className="text-xs leading-snug text-slate-500 dark:text-slate-400">{section.description}</p>
+                                </div>
                                 <ChevronDownIcon className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expandedSections[section.id] ? 'rotate-0' : '-rotate-90'}`} />
                             </button>
 
@@ -446,7 +433,17 @@ const GraphInput: FC<GraphInputProps> = ({
                                 </div>
                             )}
                         </div>
-                    ))}
+                    ) : section.modes.map(mode => (
+                        <button
+                            key={mode.value}
+                            type="button"
+                            onClick={() => setAnalysisMode(mode.value)}
+                            className={`w-full rounded-md border p-2 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                        >
+                            <span className={`text-sm font-semibold ${analysisMode === mode.value ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{mode.label}</span>
+                            <p className={`text-xs leading-snug ${analysisMode === mode.value ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>{mode.description}</p>
+                        </button>
+                    )))}
                 </div>
             </div>
 

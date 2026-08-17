@@ -33,8 +33,8 @@ const analysisModeLabels: Record<AnalysisMode, string> = {
     efficient: 'Efficient Set',
     minimumSet: 'Minimum Set',
     minimumTime: 'Minimum Propagation Time',
-    competitive: 'Simultaneous Propagation',
-    simultaneousCompetitive: 'Simultaneous Propagation',
+    competitive: 'Competitive Zero Forcing',
+    simultaneousCompetitive: 'Competitive Zero Forcing',
     manualDisjoint: 'Manual Disjoint Sets',
 };
 
@@ -124,10 +124,10 @@ const App: FC = () => {
 
     // Keep older persisted modes aligned with the current UI.
     useEffect(() => {
-        if (analysisMode === 'competitive') {
-            setAnalysisMode('simultaneousCompetitive');
+        if (analysisMode === 'simultaneousCompetitive') {
+            setAnalysisMode('competitive');
         } else if (analysisMode === 'manualDisjoint') {
-            setAnalysisMode('simultaneousCompetitive');
+            setAnalysisMode('competitive');
             setCompetitiveStarterMode('manual');
         }
     }, [analysisMode]);
@@ -245,11 +245,11 @@ const App: FC = () => {
         // Increment ID for new calculation
         calculationIdRef.current++;
         const id = calculationIdRef.current;
-        const isLegacyManualDisjointMode = analysisMode === 'manualDisjoint';
-        const useManualDisjoint = analysisMode === 'competitive' && competitiveStarterMode === 'manual';
-        const useManualSimultaneous = analysisMode === 'simultaneousCompetitive' && competitiveStarterMode === 'manual';
+        const isManualCompetitiveCalculation =
+            (analysisMode === 'competitive' || analysisMode === 'manualDisjoint' || analysisMode === 'simultaneousCompetitive') &&
+            competitiveStarterMode === 'manual';
 
-        if (isLegacyManualDisjointMode || useManualDisjoint) {
+        if (isManualCompetitiveCalculation) {
             workerRef.current.postMessage({
                 type: 'CALCULATE_MANUAL_COMPETITIVE',
                 graph,
@@ -257,17 +257,7 @@ const App: FC = () => {
                 setRed: manualRedSet,
                 id
             });
-        } else if (useManualSimultaneous) {
-            workerRef.current.postMessage({
-                type: 'CALCULATE_MANUAL_SIMULTANEOUS_COMPETITIVE',
-                graph,
-                setBlue: manualBlueSet,
-                setRed: manualRedSet,
-                id
-            });
-        } else if (analysisMode === 'simultaneousCompetitive') {
-            workerRef.current.postMessage({ type: 'CALCULATE_SIMULTANEOUS_COMPETITIVE', graph, id });
-        } else if (analysisMode === 'competitive') {
+        } else if (analysisMode === 'competitive' || analysisMode === 'simultaneousCompetitive') {
             workerRef.current.postMessage({ type: 'CALCULATE_COMPETITIVE', graph, id });
         } else {
             workerRef.current.postMessage({ type: 'CALCULATE_ZERO_FORCING', graph, mode: analysisMode, id });
@@ -349,10 +339,9 @@ const App: FC = () => {
     const selectedCompetitivePair = competitiveResults?.results[selectedCompetitivePairIndex];
     const isManualCompetitiveMode = analysisMode === 'manualDisjoint';
     const isIntegratedManualCompetitiveMode =
-        (analysisMode === 'competitive' || analysisMode === 'simultaneousCompetitive') && competitiveStarterMode === 'manual';
+        analysisMode === 'competitive' && competitiveStarterMode === 'manual';
     const isCompetitiveLikeMode =
         analysisMode === 'competitive' ||
-        analysisMode === 'simultaneousCompetitive' ||
         isManualCompetitiveMode;
 
     const currentGameState: GameState | null = useMemo(() => {
@@ -451,11 +440,12 @@ const App: FC = () => {
     }, [exportCompetitiveHistoryAsZip]);
 
     const handleSetAnalysisMode = useCallback((mode: AnalysisMode) => {
+        const nextMode = mode === 'simultaneousCompetitive' ? 'competitive' : mode;
         if (mode === 'manualDisjoint') {
             setAnalysisMode('competitive');
             setCompetitiveStarterMode('manual');
         } else {
-            setAnalysisMode(mode);
+            setAnalysisMode(nextMode);
         }
         resetAllResults();
         setCalculationState('idle');
@@ -464,7 +454,7 @@ const App: FC = () => {
         setManualSelectionTarget('blue');
         const isNextManualCompetitiveMode =
             mode === 'manualDisjoint' ||
-            ((mode === 'competitive' || mode === 'simultaneousCompetitive') && competitiveStarterMode === 'manual');
+            (nextMode === 'competitive' && competitiveStarterMode === 'manual');
         if (!isNextManualCompetitiveMode) {
             setManualBlueSet([]);
             setManualRedSet([]);
