@@ -81,12 +81,11 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     const isLegacyManualCompetitiveMode = analysisMode === 'manualDisjoint';
     const isManualCompetitiveMode =
         isLegacyManualCompetitiveMode ||
-        ((analysisMode === 'competitive' || analysisMode === 'simultaneousCompetitive') && competitiveStarterMode === 'manual');
+        (analysisMode === 'competitive' && competitiveStarterMode === 'manual');
     const isCompetitiveLikeMode =
         analysisMode === 'competitive' ||
-        analysisMode === 'simultaneousCompetitive' ||
         isManualCompetitiveMode;
-    const supportsPlayMode = analysisMode !== 'simultaneousCompetitive';
+    const supportsPlayMode = true;
 
     // Build neighbors cache for play mode
     const neighborsCache = useMemo(() => {
