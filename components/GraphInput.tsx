@@ -49,7 +49,6 @@ const ALLOWED_FILE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif',
 const analysisModeSections: Array<{
     id: 'standard' | 'competitive';
     title: string;
-    description: string;
     collapsible: boolean;
     modes: Array<{
         value: AnalysisMode;
@@ -60,7 +59,6 @@ const analysisModeSections: Array<{
     {
         id: 'standard',
         title: 'Standard Zero Forcing',
-        description: 'Single-set zero forcing analyses.',
         collapsible: true,
         modes: [
             { value: 'efficient', label: 'Efficient Set', description: 'Smallest size & fastest time.' },
@@ -71,7 +69,6 @@ const analysisModeSections: Array<{
     {
         id: 'competitive',
         title: 'Competitive Zero Forcing',
-        description: 'Two colors take turns forcing across the graph.',
         collapsible: false,
         modes: [
             { value: 'competitive', label: 'Competitive Zero Forcing', description: 'Blue and Red alternate legal forcing moves.' }
@@ -179,7 +176,7 @@ const GraphInput: FC<GraphInputProps> = ({
     const debouncedText = useDebounce(text, 300);
     const isUpdatingFromGraph = useRef(false);
     const [expandedSections, setExpandedSections] = useState<Record<'standard' | 'competitive', boolean>>({
-        standard: true,
+        standard: false,
         competitive: true
     });
     // Image upload states
@@ -410,10 +407,7 @@ const GraphInput: FC<GraphInputProps> = ({
                                 className="flex w-full items-center justify-between gap-2 px-2 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
                                 aria-expanded={expandedSections[section.id]}
                             >
-                                <div>
-                                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
-                                    <p className="text-xs leading-snug text-slate-500 dark:text-slate-400">{section.description}</p>
-                                </div>
+                                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
                                 <ChevronDownIcon className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expandedSections[section.id] ? 'rotate-0' : '-rotate-90'}`} />
                             </button>
 
@@ -441,7 +435,6 @@ const GraphInput: FC<GraphInputProps> = ({
                             className={`w-full rounded-md border p-2 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
                         >
                             <span className={`text-sm font-semibold ${analysisMode === mode.value ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{mode.label}</span>
-                            <p className={`text-xs leading-snug ${analysisMode === mode.value ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>{mode.description}</p>
                         </button>
                     )))}
                 </div>
