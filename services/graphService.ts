@@ -171,9 +171,9 @@ type CompetitiveForceCount = { blue: number; red: number };
 
 /**
  * Counts every legal force from the coloring at the start of a round.
- * A red or blue vertex is legal exactly when it has one uncolored neighbor.
- * Purple vertices are colored (so they are not in the uncolored-neighbor set)
- * but are deliberately excluded as forcing vertices.
+ * A red or blue vertex can force a white target exactly when that target is
+ * its only neighbor that is not already the forcer's own color. Opponent and
+ * purple neighbors therefore block the force. Purple vertices also never force.
  */
 function collectCompetitiveForceCounts(
     currentGameState: GameState,
@@ -184,12 +184,14 @@ function collectCompetitiveForceCounts(
     for (const [forcer, color] of currentGameState.entries()) {
         if (color !== 'blue' && color !== 'red') continue;
 
-        const uncoloredNeighbors = [...(neighborsCache.get(forcer) ?? [])]
-            .filter(neighborId => !currentGameState.has(neighborId));
+        const nonMatchingNeighbors = [...(neighborsCache.get(forcer) ?? [])]
+            .filter(neighborId => currentGameState.get(neighborId) !== color);
 
-        if (uncoloredNeighbors.length !== 1) continue;
+        if (nonMatchingNeighbors.length !== 1) continue;
 
-        const target = uncoloredNeighbors[0];
+        const target = nonMatchingNeighbors[0];
+        if (currentGameState.has(target)) continue;
+
         const counts = forceCounts.get(target) ?? { blue: 0, red: 0 };
         counts[color] += 1;
         forceCounts.set(target, counts);

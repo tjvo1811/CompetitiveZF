@@ -31,9 +31,10 @@ At the start, the vertices are partitioned into disjoint **blue**, **red**, and 
 ### One simultaneous round
 
 1. Using the coloring at the start of the round, inspect every red and blue vertex.
-2. A red or blue vertex forces when it has **exactly one uncolored neighbor**. Its force is directed at that unique uncolored neighbor.
-3. Count the legal red and blue forces received by each uncolored target.
-4. Apply all results together:
+2. For a red vertex, count every neighbor that is **not red**; for a blue vertex, count every neighbor that is **not blue**. This includes uncolored, opponent-colored, and purple neighbors.
+3. The vertex has a legal force only when there is exactly one such neighbor **and that neighbor is uncolored**. The force is directed at that uncolored neighbor. Equivalently, every other neighbor must already have the forcer's own color.
+4. Count the legal red and blue forces received by each uncolored target.
+5. Apply all results together:
    - more red forces: the target becomes red;
    - more blue forces: the target becomes blue;
    - an equal positive number of red and blue forces: the target becomes purple;
@@ -43,7 +44,7 @@ Newly colored vertices cannot force until the next round. Previously colored ver
 
 ### Purple vertices
 
-A purple vertex is **colored** when the unique-uncolored-neighbor condition is checked. It may therefore help a red or blue vertex become eligible to force. Purple never performs a force and contributes no red or blue vote to a target.
+A purple vertex is neither red nor blue, so it counts as a nonmatching neighbor for a forcer of either color and can block that vertex from being eligible. Purple never performs a force and contributes no red or blue vote to a target.
 
 ### End states
 
