@@ -33,8 +33,9 @@ At the start, the vertices are partitioned into disjoint **blue**, **red**, and 
 1. Using the coloring at the start of the round, inspect every red and blue vertex.
 2. For a red vertex, count every neighbor that is **not red**; for a blue vertex, count every neighbor that is **not blue**. This includes uncolored, opponent-colored, and purple neighbors.
 3. The vertex has a legal force when there is exactly one such neighbor. The target may be uncolored, opponent-colored, or purple. Equivalently, every other neighbor must already have the forcer's own color.
-4. Count the legal red and blue forces received by each target.
-5. Apply all results together:
+4. If two opponent-colored vertices force each other across the same edge, those reciprocal forces cancel; neither force contributes to recoloring the other vertex.
+5. Count the remaining legal red and blue forces received by each target.
+6. Apply all results together:
    - more red forces: the target becomes red;
    - more blue forces: the target becomes blue;
    - an equal positive number of red and blue forces: the target becomes purple;

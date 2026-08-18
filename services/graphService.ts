@@ -168,17 +168,25 @@ function findMinimumSetDetails(graph: Graph): ResultDetail[] {
 }
 
 type CompetitiveForceCount = { blue: number; red: number };
+type CompetitiveForce = {
+    forcer: string;
+    target: string;
+    color: 'blue' | 'red';
+};
 
 /**
  * Counts every legal force from the coloring at the start of a round.
  * A red or blue vertex can force exactly when it has one neighbor that is not
  * already the forcer's own color. That target may be uncolored, opponent-colored,
- * or purple. Purple vertices never force.
+ * or purple. Purple vertices never force. Reciprocal forces across the same edge
+ * cancel before the remaining forces are counted by target.
  */
 function collectCompetitiveForceCounts(
     currentGameState: GameState,
     neighborsCache: Map<string, Set<string>>
 ): Map<string, CompetitiveForceCount> {
+    const forces: CompetitiveForce[] = [];
+    const targetByForcer = new Map<string, string>();
     const forceCounts = new Map<string, CompetitiveForceCount>();
 
     for (const [forcer, color] of currentGameState.entries()) {
@@ -190,6 +198,13 @@ function collectCompetitiveForceCounts(
         if (nonMatchingNeighbors.length !== 1) continue;
 
         const target = nonMatchingNeighbors[0];
+        forces.push({ forcer, target, color });
+        targetByForcer.set(forcer, target);
+    }
+
+    for (const { forcer, target, color } of forces) {
+        if (targetByForcer.get(target) === forcer) continue;
+
         const counts = forceCounts.get(target) ?? { blue: 0, red: 0 };
         counts[color] += 1;
         forceCounts.set(target, counts);
