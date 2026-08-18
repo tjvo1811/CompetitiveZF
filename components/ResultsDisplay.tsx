@@ -368,7 +368,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
-                                        <>In each round, a red or blue vertex may force its sole neighbor not already of the forcer&apos;s color. The target may be uncolored, opponent-colored, or purple, so a legal force can recolor it. Legal forces are counted simultaneously: the greater count wins, and a positive tie makes the target purple. Purple cannot force. Rounds stop when the coloring stabilizes or repeats.</>
+                                        <>In each round, a red or blue vertex may force its sole neighbor not already of the forcer&apos;s color. The target may be uncolored, opponent-colored, or purple, so a legal force can recolor it. Legal forces are counted simultaneously: the greater count wins, and a positive tie makes the target purple. Purple cannot force. The game stops as soon as every vertex is colored; otherwise, rounds stop when the coloring stabilizes or repeats.</>
                                     </motion.p>
                                 ) : (
                                     <motion.p
@@ -378,7 +378,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
-                                        <>Eligible red and blue forces act <span className="font-semibold">simultaneously</span> and may recolor an opponent&apos;s target.</>
+                                        <>Forces act <span className="font-semibold">simultaneously</span>; the game stops when every vertex is colored.</>
                                     </motion.p>
                                 )}
                             </AnimatePresence>

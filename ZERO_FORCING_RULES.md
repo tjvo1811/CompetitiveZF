@@ -40,7 +40,7 @@ At the start, the vertices are partitioned into disjoint **blue**, **red**, and 
    - an equal positive number of red and blue forces: the target becomes purple;
    - no forces: the target retains its current color, including uncolored.
 
-Newly colored or recolored vertices cannot force until the next round. A legal force may recolor an opponent-colored or purple target. The process stops when no legal force changes the coloring or when a coloring repeats.
+Newly colored or recolored vertices cannot force until the next round. A legal force may recolor an opponent-colored or purple target. The process stops as soon as every vertex is colored. If white vertices remain, it stops when no legal force changes the coloring or when a coloring repeats.
 
 ### Purple vertices
 

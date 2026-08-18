@@ -213,6 +213,10 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
         return history;
     }
 
+    if (graph.nodes.every(node => initialState.has(node.id))) {
+        return history;
+    }
+
     let currentGameState = initialState;
     const neighborsCache = createNeighborsCache(graph);
     const orderedNodeIds = graph.nodes.map(node => node.id).sort((a, b) => a.localeCompare(b));
@@ -244,6 +248,10 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
 
         currentGameState = nextGameState;
         history.push(new Map(currentGameState));
+
+        if (graph.nodes.every(node => currentGameState.has(node.id))) {
+            break;
+        }
 
         if (seenStates.has(nextStateKey)) {
             break;
