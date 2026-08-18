@@ -171,9 +171,9 @@ type CompetitiveForceCount = { blue: number; red: number };
 
 /**
  * Counts every legal force from the coloring at the start of a round.
- * A red or blue vertex can force a white target exactly when that target is
- * its only neighbor that is not already the forcer's own color. Opponent and
- * purple neighbors therefore block the force. Purple vertices also never force.
+ * A red or blue vertex can force exactly when it has one neighbor that is not
+ * already the forcer's own color. That target may be uncolored, opponent-colored,
+ * or purple. Purple vertices never force.
  */
 function collectCompetitiveForceCounts(
     currentGameState: GameState,
@@ -190,8 +190,6 @@ function collectCompetitiveForceCounts(
         if (nonMatchingNeighbors.length !== 1) continue;
 
         const target = nonMatchingNeighbors[0];
-        if (currentGameState.has(target)) continue;
-
         const counts = forceCounts.get(target) ?? { blue: 0, red: 0 };
         counts[color] += 1;
         forceCounts.set(target, counts);
@@ -202,7 +200,7 @@ function collectCompetitiveForceCounts(
 
 /**
  * Runs the competitive color-change rule in simultaneous rounds.
- * Existing colors are permanent; only currently uncolored vertices are targets.
+ * Legal forces may color an uncolored target or recolor a colored target.
  */
 export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRed: string[]): GameState[] {
     const history: GameState[] = [];
@@ -217,9 +215,13 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
 
     let currentGameState = initialState;
     const neighborsCache = createNeighborsCache(graph);
-    const maxRounds = graph.nodes.length;
+    const orderedNodeIds = graph.nodes.map(node => node.id).sort((a, b) => a.localeCompare(b));
+    const stateKey = (state: GameState) => orderedNodeIds
+        .map(nodeId => state.get(nodeId) ?? 'white')
+        .join('|');
+    const seenStates = new Set([stateKey(initialState)]);
 
-    for (let round = 0; round < maxRounds; round++) {
+    while (true) {
         const forceCounts = collectCompetitiveForceCounts(currentGameState, neighborsCache);
 
         if (forceCounts.size === 0) {
@@ -235,13 +237,18 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
             nextGameState.set(target, resolvedColor);
         }
 
+        const nextStateKey = stateKey(nextGameState);
+        if (nextStateKey === stateKey(currentGameState)) {
+            break;
+        }
+
         currentGameState = nextGameState;
         history.push(new Map(currentGameState));
 
-        const isFull = !graph.nodes.some(node => !currentGameState.has(node.id));
-        if (isFull) {
+        if (seenStates.has(nextStateKey)) {
             break;
         }
+        seenStates.add(nextStateKey);
     }
 
     return history;

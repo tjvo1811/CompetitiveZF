@@ -32,19 +32,19 @@ At the start, the vertices are partitioned into disjoint **blue**, **red**, and 
 
 1. Using the coloring at the start of the round, inspect every red and blue vertex.
 2. For a red vertex, count every neighbor that is **not red**; for a blue vertex, count every neighbor that is **not blue**. This includes uncolored, opponent-colored, and purple neighbors.
-3. The vertex has a legal force only when there is exactly one such neighbor **and that neighbor is uncolored**. The force is directed at that uncolored neighbor. Equivalently, every other neighbor must already have the forcer's own color.
-4. Count the legal red and blue forces received by each uncolored target.
+3. The vertex has a legal force when there is exactly one such neighbor. The target may be uncolored, opponent-colored, or purple. Equivalently, every other neighbor must already have the forcer's own color.
+4. Count the legal red and blue forces received by each target.
 5. Apply all results together:
    - more red forces: the target becomes red;
    - more blue forces: the target becomes blue;
    - an equal positive number of red and blue forces: the target becomes purple;
-   - no forces: the target remains uncolored.
+   - no forces: the target retains its current color, including uncolored.
 
-Newly colored vertices cannot force until the next round. Previously colored vertices retain their colors, so competitive forcing never recolors or flips a vertex.
+Newly colored or recolored vertices cannot force until the next round. A legal force may recolor an opponent-colored or purple target. The process stops when no legal force changes the coloring or when a coloring repeats.
 
 ### Purple vertices
 
-A purple vertex is neither red nor blue, so it counts as a nonmatching neighbor for a forcer of either color and can block that vertex from being eligible. Purple never performs a force and contributes no red or blue vote to a target.
+A purple vertex is neither red nor blue, so it counts as a nonmatching neighbor for a forcer of either color. If it is the forcer's sole nonmatching neighbor, it may be targeted and recolored. Purple never performs a force and contributes no red or blue vote to a target.
 
 ### End states
 

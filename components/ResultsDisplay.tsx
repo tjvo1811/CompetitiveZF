@@ -368,7 +368,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
-                                        <>In each round, a red or blue vertex may force a white target only when that target is its sole neighbor not already of the forcer&apos;s color. Opponent-colored and purple neighbors block eligibility. Legal forces are counted simultaneously: the greater count wins, and a positive tie makes the target purple. Purple cannot force.</>
+                                        <>In each round, a red or blue vertex may force its sole neighbor not already of the forcer&apos;s color. The target may be uncolored, opponent-colored, or purple, so a legal force can recolor it. Legal forces are counted simultaneously: the greater count wins, and a positive tie makes the target purple. Purple cannot force. Rounds stop when the coloring stabilizes or repeats.</>
                                     </motion.p>
                                 ) : (
                                     <motion.p
@@ -378,7 +378,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
-                                        <>Only eligible red and blue forces act <span className="font-semibold">simultaneously</span>; a positive tie makes the white target purple.</>
+                                        <>Eligible red and blue forces act <span className="font-semibold">simultaneously</span> and may recolor an opponent&apos;s target.</>
                                     </motion.p>
                                 )}
                             </AnimatePresence>
