@@ -1,5 +1,0 @@
-{
-  "name": "Zero Forcing Set Analyzer ver. 2",
-  "description": "An interactive tool to analyze graphs and find efficient zero forcing sets. Users can define a graph manually or upload an image, and the application will calculate the minimum zero forcing sets with the lowest propagation time, visualizing the process step-by-step.",
-  "requestFramePermissions": []
-}

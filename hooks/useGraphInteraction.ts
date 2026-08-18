@@ -6,7 +6,7 @@ import type { GraphSelections, SimulationNode, ResolvedSimulationLink } from './
 export function useGraphInteraction(
     selectionsRef: React.MutableRefObject<GraphSelections>,
     graph: Graph,
-    inputMode: 'manual' | 'image' | 'visual',
+    inputMode: 'manual' | 'visual',
     visualEditorTool: 'select' | 'addNode' | 'addEdge' | 'remove',
     onGraphUpdate: (graph: Graph) => void,
     lastClickPosition: React.MutableRefObject<{ x: number; y: number } | null>
@@ -35,7 +35,7 @@ export function useGraphInteractionWithTooltip(
     selectionsRef: React.MutableRefObject<GraphSelections>,
     tooltipRef: React.RefObject<HTMLDivElement>,
     graph: Graph,
-    inputMode: 'manual' | 'image' | 'visual',
+    inputMode: 'manual' | 'visual',
     visualEditorTool: 'select' | 'addNode' | 'addEdge' | 'remove',
     onGraphUpdate: (graph: Graph) => void,
     lastClickPosition: React.MutableRefObject<{ x: number; y: number } | null>

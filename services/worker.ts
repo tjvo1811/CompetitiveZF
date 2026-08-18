@@ -1,12 +1,10 @@
-import { analyzeZeroForcing, analyzeCompetitivePropagation, analyzeSimultaneousCompetitivePropagation, analyzeManualCompetitivePropagation, analyzeManualSimultaneousCompetitivePropagation } from './graphService';
+import { analyzeZeroForcing, analyzeCompetitivePropagation, analyzeManualCompetitivePropagation } from './graphService';
 import type { Graph, AnalysisMode } from '../types';
 
 type WorkerMessage =
-    | { type: 'CALCULATE_ZERO_FORCING'; graph: Graph; mode: Omit<AnalysisMode, 'competitive' | 'simultaneousCompetitive' | 'manualDisjoint'>; id: number }
+    | { type: 'CALCULATE_ZERO_FORCING'; graph: Graph; mode: Exclude<AnalysisMode, 'competitive'>; id: number }
     | { type: 'CALCULATE_COMPETITIVE'; graph: Graph; id: number }
-    | { type: 'CALCULATE_SIMULTANEOUS_COMPETITIVE'; graph: Graph; id: number }
-    | { type: 'CALCULATE_MANUAL_COMPETITIVE'; graph: Graph; setBlue: string[]; setRed: string[]; id: number }
-    | { type: 'CALCULATE_MANUAL_SIMULTANEOUS_COMPETITIVE'; graph: Graph; setBlue: string[]; setRed: string[]; id: number };
+    | { type: 'CALCULATE_MANUAL_COMPETITIVE'; graph: Graph; setBlue: string[]; setRed: string[]; id: number };
 
 self.onmessage = (e: MessageEvent<WorkerMessage>) => {
     const { type, id } = e.data;
@@ -16,23 +14,12 @@ self.onmessage = (e: MessageEvent<WorkerMessage>) => {
             const { graph } = e.data;
             const results = analyzeCompetitivePropagation(graph);
             if (results.results.length === 0) {
-                throw new Error("No disjoint efficient sets could be found. Try a different graph or analysis mode.");
-            }
-            self.postMessage({ type: 'SUCCESS_COMPETITIVE', results, id });
-        } else if (type === 'CALCULATE_SIMULTANEOUS_COMPETITIVE') {
-            const { graph } = e.data;
-            const results = analyzeSimultaneousCompetitivePropagation(graph);
-            if (results.results.length === 0) {
-                throw new Error("No disjoint efficient sets could be found for simultaneous propagation. Try a different graph or starter mode.");
+                throw new Error("No disjoint minimum zero-forcing sets could be found. Try manual starter selection or a different graph.");
             }
             self.postMessage({ type: 'SUCCESS_COMPETITIVE', results, id });
         } else if (type === 'CALCULATE_MANUAL_COMPETITIVE') {
             const { graph, setBlue, setRed } = e.data;
             const results = analyzeManualCompetitivePropagation(graph, setBlue, setRed);
-            self.postMessage({ type: 'SUCCESS_COMPETITIVE', results, id });
-        } else if (type === 'CALCULATE_MANUAL_SIMULTANEOUS_COMPETITIVE') {
-            const { graph, setBlue, setRed } = e.data;
-            const results = analyzeManualSimultaneousCompetitivePropagation(graph, setBlue, setRed);
             self.postMessage({ type: 'SUCCESS_COMPETITIVE', results, id });
         } else if (type === 'CALCULATE_ZERO_FORCING') {
             const { graph, mode } = e.data;

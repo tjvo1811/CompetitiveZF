@@ -71,19 +71,6 @@ export function useGraphSimulation(
         simulationRef.current = simulation;
 
         simulation.on("tick", () => {
-            // Apply positioning force for nodes with original positions (from image upload)
-            // This allows nodes to move but pulls them back toward their original layout
-            simulation.nodes().forEach((node: any) => {
-                if (typeof node.originalX === 'number' && typeof node.originalY === 'number') {
-                    const strength = 0.25; // Moderate strength - allows movement but pulls back
-                    const alpha = (simulation as any).alpha(); // Get current alpha value
-                    const dx = (node.originalX - (node.x || 0)) * strength * alpha;
-                    const dy = (node.originalY - (node.y || 0)) * strength * alpha;
-                    if (node.vx !== undefined) node.vx = (node.vx || 0) + dx;
-                    if (node.vy !== undefined) node.vy = (node.vy || 0) + dy;
-                }
-            });
-            
             linkGroup.selectAll<SVGLineElement, ResolvedSimulationLink>("line")
                 .attr("x1", d => d.source.x!)
                 .attr("y1", d => d.source.y!)
@@ -163,14 +150,12 @@ export function useGraphSimulation(
                 return Object.assign({}, oldNode, node);
             }
             
-            // If node already has positions from image upload, use them as initial positions
-            // (but don't fix them - allow some movement with positioning forces)
+            // Reuse persisted positions when available.
             if (typeof node.x === 'number' && typeof node.y === 'number') {
                 return {
                     ...node,
                     x: node.x,
                     y: node.y,
-                    // Don't set fx/fy - allow movement, but positioning forces will pull back
                 };
             }
             

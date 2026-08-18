@@ -1,5 +1,3 @@
-import JSZip from 'jszip';
-
 export interface ExportOptions {
     transparent: boolean;
     scale?: number;
@@ -154,6 +152,7 @@ export async function exportAllSteps(
     options: ExportOptions,
     onProgress?: (current: number, total: number) => void,
 ): Promise<void> {
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     const folder = zip.folder('forcing-steps')!;
     const padLength = String(totalSteps - 1).length;

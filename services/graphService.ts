@@ -1,7 +1,5 @@
 import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, CompetitiveResultDetail, GameState, NodeColor } from '../types';
 
-type ActiveCompetitiveColor = Exclude<NodeColor, 'purple'>;
-
 function getNeighbors(graph: Graph, nodeId: string): Set<string> {
     const neighbors = new Set<string>();
     for (const edge of graph.edges) {
@@ -169,231 +167,42 @@ function findMinimumSetDetails(graph: Graph): ResultDetail[] {
     });
 }
 
-function findEfficientSets(graph: Graph): string[][] {
-    const allMinimumSetDetails = findMinimumSetDetails(graph);
-    if (allMinimumSetDetails.length === 0) {
-        return [];
-    }
-    const minPropagationTime = Math.min(...allMinimumSetDetails.map(r => r.propagationTime));
-    return allMinimumSetDetails
-        .filter(r => r.propagationTime === minPropagationTime)
-        .map(r => r.set);
-}
+type CompetitiveForceCount = { blue: number; red: number };
 
-// Helper function to get all possible moves for a player in a given game state
-export function getAllPossibleMoves(playerColor: ActiveCompetitiveColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): Array<{ nextState: GameState, reason: string, move: string }> {
-    // Step 1: Find all potential zero-forcing targets
-    // Zero-forcing rule: A node can force a neighbor if ALL neighbors except one are colored
-    // The target can be uncolored or opponent-colored
-    
-    const candidates: Array<{forcer: string, target: string}> = [];
-    
-    for (const [nodeId, color] of currentGameState.entries()) {
-        if (color !== playerColor) continue;
-        
-        const neighbors = neighborsCache.get(nodeId)!;
-        const neighborList = [...neighbors];
-        
-        // Count neighbors by type
-        let uncoloredCount = 0;
-        let sameColorCount = 0;
-        let opponentColorCount = 0;
-        let uncoloredTarget: string | null = null;
-        let opponentTarget: string | null = null;
-        
-        for (const neighborId of neighborList) {
-            const neighborColor = currentGameState.get(neighborId);
-            if (neighborColor === undefined) {
-                uncoloredCount++;
-                uncoloredTarget = neighborId;
-            } else if (neighborColor === playerColor) {
-                sameColorCount++;
-            } else {
-                opponentColorCount++;
-                opponentTarget = neighborId;
-            }
-        }
-        
-        // Zero-forcing: exactly one non-same-color neighbor (uncolored or opponent)
-        // All other neighbors must be the same color (colored)
-        const nonSameColorCount = uncoloredCount + opponentColorCount;
-        
-        if (nonSameColorCount === 1) {
-            // Determine the target (prefer uncolored if both exist, but should only be one)
-            const target = uncoloredTarget || opponentTarget;
-            if (target) {
-                candidates.push({ forcer: nodeId, target });
-            }
-        }
-    }
-    
-    // Sort candidates by target ID for deterministic behavior
-    candidates.sort((a, b) => a.target.localeCompare(b.target));
-    
-    const validMoves: Array<{ nextState: GameState, reason: string, move: string }> = [];
-    
-    // Step 2: Try each candidate, majority vote gates success
-    for (const { forcer, target } of candidates) {
-        const targetNeighbors = neighborsCache.get(target)!;
-        let playerNeighbors = 0;
-        let opponentNeighbors = 0;
-        
-        for (const neighborId of targetNeighbors) {
-            const neighborColor = currentGameState.get(neighborId);
-            if (neighborColor === playerColor) playerNeighbors++;
-            else if (neighborColor !== undefined) opponentNeighbors++;
-        }
-        
-        // Majority vote (only needed to flip opponent-colored nodes)
-        const targetCurrentColor = currentGameState.get(target); // undefined if uncolored
-
-        // Success conditions:
-        // 1. Strict majority: playerNeighbors > opponentNeighbors (required to flip opponent nodes)
-        // 2. Uncolored node: first come first serve (always succeeds, opponent can force back)
-        const hasStrictMajority = playerNeighbors > opponentNeighbors;
-        const isUncolored = targetCurrentColor === undefined;
-
-        if (hasStrictMajority || isUncolored) {
-            const nextGameState = new Map(currentGameState);
-            nextGameState.set(target, playerColor);
-            validMoves.push({ 
-                nextState: nextGameState, 
-                reason: `Force by ${forcer} (${playerNeighbors} vs ${opponentNeighbors}${isUncolored ? ', first come first serve' : ''})`,
-                move: `${playerColor} forces ${target} via ${forcer}`
-            });
-        }
-        // Opponent-colored node without strict majority: force blocked
-    }
-    
-    // If no valid moves, return a "pass" move (no change)
-    if (validMoves.length === 0) {
-        validMoves.push({
-            nextState: new Map(currentGameState),
-            reason: 'No valid moves available',
-            move: `${playerColor} passes (no moves available)`
-        });
-    }
-    
-    return validMoves;
-}
-
-// Helper function for a single turn in the competitive simulation (kept for backward compatibility)
-function takeTurn(playerColor: ActiveCompetitiveColor, currentGameState: GameState, graph: Graph, neighborsCache: Map<string, Set<string>>): { nextState: GameState, reason: string } | null {
-    const moves = getAllPossibleMoves(playerColor, currentGameState, graph, neighborsCache);
-    if (moves.length === 0 || (moves.length === 1 && moves[0].move.includes('passes'))) {
-        return null;
-    }
-    // Return first valid move (original behavior)
-    return { nextState: moves[0].nextState, reason: moves[0].reason };
-}
-
-function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRed: string[]): GameState[] {
-    const history: GameState[] = [];
-    const initialState: GameState = new Map();
-    initialBlue.forEach(id => initialState.set(id, 'blue'));
-    initialRed.forEach(id => initialState.set(id, 'red'));
-    history.push(new Map(initialState));
-
-    let currentGameState = initialState;
-
-    // Pre-calculate neighbors for performance
-    const neighborsCache = createNeighborsCache(graph);
-
-    // Sequential turn tracking: Red goes first (turn 1), Blue second (turn 2), etc.
-    let currentPlayer: ActiveCompetitiveColor = 'red';
-    const maxTurns = (graph.nodes.length + 2) * 2; // Individual turns, not pairs
-    
-    // Track consecutive blocked turns for stalemate detection
-    let consecutiveBlockedTurns = 0;
-
-    for (let turn = 0; turn < maxTurns; turn++) {
-        const result = takeTurn(currentPlayer, currentGameState, graph, neighborsCache);
-        
-        if (result) {
-            currentGameState = result.nextState;
-            consecutiveBlockedTurns = 0; // Reset on successful force
-        } else {
-            consecutiveBlockedTurns++;
-        }
-        
-        // Always push state (even if no change happened)
-        history.push(new Map(currentGameState));
-        
-        // Check termination: all nodes colored
-        const isFull = !graph.nodes.some(node => !currentGameState.has(node.id));
-        
-        // Stalemate: both players blocked in consecutive turns (2 turns with no change)
-        const isStalemate = consecutiveBlockedTurns >= 2;
-        
-        if (isFull || isStalemate) {
-            // Fair Play Rule: Ensure Blue gets a final turn if Red had the last turn
-            // Turn count after initial: history.length - 1
-            // Odd turn count means Red had last turn (turns: R, B, R, B, R = 5 turns, Red last)
-            const turnCount = history.length - 1;
-            const redHadLastTurn = turnCount % 2 === 1;
-            
-            if (redHadLastTurn) {
-                // Add a pass state for Blue to balance
-                history.push(new Map(currentGameState));
-            }
-            break;
-        }
-        
-        // Alternate player for next turn
-        currentPlayer = currentPlayer === 'red' ? 'blue' : 'red';
-    }
-
-    return history;
-}
-
-function getSimultaneousOpponentColor(playerColor: ActiveCompetitiveColor): ActiveCompetitiveColor {
-    return playerColor === 'blue' ? 'red' : 'blue';
-}
-
-function countSimultaneousSupport(target: string, currentGameState: GameState, neighborsCache: Map<string, Set<string>>) {
-    let blue = 0;
-    let red = 0;
-
-    for (const neighborId of neighborsCache.get(target) ?? []) {
-        const neighborColor = currentGameState.get(neighborId);
-        if (neighborColor === 'blue') {
-            blue++;
-        } else if (neighborColor === 'red') {
-            red++;
-        } else if (neighborColor === 'purple') {
-            blue++;
-            red++;
-        }
-    }
-
-    return { blue, red };
-}
-
-function collectSimultaneousCandidates(
-    playerColor: ActiveCompetitiveColor,
+/**
+ * Counts every legal force from the coloring at the start of a round.
+ * A red or blue vertex is legal exactly when it has one uncolored neighbor.
+ * Purple vertices are colored (so they are not in the uncolored-neighbor set)
+ * but are deliberately excluded as forcing vertices.
+ */
+function collectCompetitiveForceCounts(
     currentGameState: GameState,
     neighborsCache: Map<string, Set<string>>
-): Array<{ forcer: string; target: string }> {
-    const opponentColor = getSimultaneousOpponentColor(playerColor);
-    const candidates: Array<{ forcer: string; target: string }> = [];
+): Map<string, CompetitiveForceCount> {
+    const forceCounts = new Map<string, CompetitiveForceCount>();
 
-    for (const [nodeId, color] of currentGameState.entries()) {
-        if (color !== playerColor) continue;
+    for (const [forcer, color] of currentGameState.entries()) {
+        if (color !== 'blue' && color !== 'red') continue;
 
-        const nonAlliedNeighbors = [...(neighborsCache.get(nodeId) ?? [])].filter(neighborId => {
-            const neighborColor = currentGameState.get(neighborId);
-            return neighborColor === undefined || neighborColor === opponentColor;
-        });
+        const uncoloredNeighbors = [...(neighborsCache.get(forcer) ?? [])]
+            .filter(neighborId => !currentGameState.has(neighborId));
 
-        if (nonAlliedNeighbors.length === 1) {
-            candidates.push({ forcer: nodeId, target: nonAlliedNeighbors[0] });
-        }
+        if (uncoloredNeighbors.length !== 1) continue;
+
+        const target = uncoloredNeighbors[0];
+        const counts = forceCounts.get(target) ?? { blue: 0, red: 0 };
+        counts[color] += 1;
+        forceCounts.set(target, counts);
     }
 
-    return candidates;
+    return forceCounts;
 }
 
-function runSimultaneousCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRed: string[]): GameState[] {
+/**
+ * Runs the competitive color-change rule in simultaneous rounds.
+ * Existing colors are permanent; only currently uncolored vertices are targets.
+ */
+export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRed: string[]): GameState[] {
     const history: GameState[] = [];
     const initialState: GameState = new Map();
     initialBlue.forEach(id => initialState.set(id, 'blue'));
@@ -406,58 +215,22 @@ function runSimultaneousCompetitiveSimulation(graph: Graph, initialBlue: string[
 
     let currentGameState = initialState;
     const neighborsCache = createNeighborsCache(graph);
-    const maxRounds = Math.max(1, graph.nodes.length * graph.nodes.length);
+    const maxRounds = graph.nodes.length;
 
     for (let round = 0; round < maxRounds; round++) {
-        const blueCandidates = collectSimultaneousCandidates('blue', currentGameState, neighborsCache);
-        const redCandidates = collectSimultaneousCandidates('red', currentGameState, neighborsCache);
-        const blueTargets = new Set(blueCandidates.map(candidate => candidate.target));
-        const redTargets = new Set(redCandidates.map(candidate => candidate.target));
-        const nextGameState = new Map(currentGameState);
-        let changed = false;
+        const forceCounts = collectCompetitiveForceCounts(currentGameState, neighborsCache);
 
-        const allTargets = [...new Set([...blueTargets, ...redTargets])].sort((a, b) => a.localeCompare(b));
-
-        for (const target of allTargets) {
-            const targetedByBlue = blueTargets.has(target);
-            const targetedByRed = redTargets.has(target);
-            const targetColor = currentGameState.get(target);
-            const { blue: blueSupport, red: redSupport } = countSimultaneousSupport(target, currentGameState, neighborsCache);
-
-            if (targetedByBlue && targetedByRed && targetColor === undefined) {
-                const resolvedColor: NodeColor =
-                    redSupport > blueSupport ? 'red' : blueSupport > redSupport ? 'blue' : 'purple';
-                if (nextGameState.get(target) !== resolvedColor) {
-                    nextGameState.set(target, resolvedColor);
-                    changed = true;
-                }
-                continue;
-            }
-
-            if (targetedByBlue && !targetedByRed) {
-                if (targetColor === undefined) {
-                    nextGameState.set(target, 'blue');
-                    changed = true;
-                } else if (targetColor === 'red' && blueSupport > redSupport) {
-                    nextGameState.set(target, 'blue');
-                    changed = true;
-                }
-                continue;
-            }
-
-            if (!targetedByBlue && targetedByRed) {
-                if (targetColor === undefined) {
-                    nextGameState.set(target, 'red');
-                    changed = true;
-                } else if (targetColor === 'blue' && redSupport > blueSupport) {
-                    nextGameState.set(target, 'red');
-                    changed = true;
-                }
-            }
+        if (forceCounts.size === 0) {
+            break;
         }
 
-        if (!changed) {
-            break;
+        const nextGameState = new Map(currentGameState);
+        const targets = [...forceCounts.keys()].sort((a, b) => a.localeCompare(b));
+
+        for (const target of targets) {
+            const { blue, red } = forceCounts.get(target)!;
+            const resolvedColor: NodeColor = red > blue ? 'red' : blue > red ? 'blue' : 'purple';
+            nextGameState.set(target, resolvedColor);
         }
 
         currentGameState = nextGameState;
@@ -535,32 +308,6 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
     return { results: disjointPairs };
 }
 
-export function analyzeSimultaneousCompetitivePropagation(graph: Graph): CompetitiveCalculationResult {
-    const allMinimumSetDetails = findMinimumSetDetails(graph);
-
-    if (allMinimumSetDetails.length < 2) {
-        return { results: [] };
-    }
-
-    const allMinimumSets = allMinimumSetDetails.map(result => result.set);
-    const pairs: CompetitiveResultDetail[] = [];
-
-    for (let i = 0; i < allMinimumSets.length; i++) {
-        for (let j = i + 1; j < allMinimumSets.length; j++) {
-            const setA = [...allMinimumSets[i]].sort();
-            const setB = [...allMinimumSets[j]].sort();
-            const intersection = setA.filter(nodeId => setB.includes(nodeId));
-
-            if (intersection.length === 0) {
-                pairs.push(createCompetitiveResultDetail(graph, setA, setB, runSimultaneousCompetitiveSimulation));
-                pairs.push(createCompetitiveResultDetail(graph, setB, setA, runSimultaneousCompetitiveSimulation));
-            }
-        }
-    }
-
-    return { results: pairs };
-}
-
 function normalizeManualCompetitiveSets(graph: Graph, setBlue: string[], setRed: string[]) {
     const nodeIds = new Set(graph.nodes.map(node => node.id));
     if (graph.nodes.length === 0) {
@@ -591,47 +338,14 @@ function normalizeManualCompetitiveSets(graph: Graph, setBlue: string[], setRed:
 export function analyzeManualCompetitivePropagation(graph: Graph, setBlue: string[], setRed: string[]): CompetitiveCalculationResult {
     const { normalizedBlue, normalizedRed } = normalizeManualCompetitiveSets(graph, setBlue, setRed);
 
-    const bluePropagation = getPropagationHistory(graph, new Set(normalizedBlue));
-    if (!bluePropagation.coloredAll) {
-        throw new Error("Blue set is not a valid zero-forcing set for this graph.");
-    }
-
-    const redPropagation = getPropagationHistory(graph, new Set(normalizedRed));
-    if (!redPropagation.coloredAll) {
-        throw new Error("Red set is not a valid zero-forcing set for this graph.");
-    }
-
     return {
         results: [
-            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runCompetitiveSimulation),
-            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, runCompetitiveSimulation)
+            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runCompetitiveSimulation)
         ]
     };
 }
 
-export function analyzeManualSimultaneousCompetitivePropagation(graph: Graph, setBlue: string[], setRed: string[]): CompetitiveCalculationResult {
-    const { normalizedBlue, normalizedRed } = normalizeManualCompetitiveSets(graph, setBlue, setRed);
-
-    const bluePropagation = getPropagationHistory(graph, new Set(normalizedBlue));
-    if (!bluePropagation.coloredAll) {
-        throw new Error("Blue set is not a valid zero-forcing set for this graph.");
-    }
-
-    const redPropagation = getPropagationHistory(graph, new Set(normalizedRed));
-    if (!redPropagation.coloredAll) {
-        throw new Error("Red set is not a valid zero-forcing set for this graph.");
-    }
-
-    return {
-        results: [
-            createCompetitiveResultDetail(graph, normalizedBlue, normalizedRed, runSimultaneousCompetitiveSimulation),
-            createCompetitiveResultDetail(graph, normalizedRed, normalizedBlue, runSimultaneousCompetitiveSimulation)
-        ]
-    };
-}
-
-
-export function analyzeZeroForcing(graph: Graph, mode: Omit<AnalysisMode, 'competitive' | 'simultaneousCompetitive' | 'manualDisjoint'>): CalculationResult {
+export function analyzeZeroForcing(graph: Graph, mode: Exclude<AnalysisMode, 'competitive'>): CalculationResult {
     const nodeIds = graph.nodes.map(n => n.id);
 
     if (nodeIds.length === 0) {

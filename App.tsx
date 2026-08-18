@@ -1,17 +1,13 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import type { FC } from 'react';
-import { GoogleGenAI } from "@google/genai";
 import { Moon, Sun } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, GameState } from './types';
-import { getGraphFromImage } from './services/geminiService';
 import GraphInput from './components/GraphInput';
 import GraphDisplay from './components/GraphDisplay';
 import ResultsDisplay from './components/ResultsDisplay';
 import CommandPalette, { useCommandPalette } from './components/CommandPalette';
 import { GithubIcon } from './components/IconComponents';
 import { GraphPresets } from './components/GraphPresets';
-import { useAppStore } from './stores/appStore';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { exportAllSteps as exportAllStepsUtil } from './utils/exportGraph';
@@ -34,8 +30,6 @@ const analysisModeLabels: Record<AnalysisMode, string> = {
     minimumSet: 'Minimum Set',
     minimumTime: 'Minimum Propagation Time',
     competitive: 'Competitive Zero Forcing',
-    simultaneousCompetitive: 'Competitive Zero Forcing',
-    manualDisjoint: 'Manual Disjoint Sets',
 };
 
 const competitiveNodeColors: Record<string, string> = {
@@ -63,12 +57,46 @@ function toggleNode(nodeIds: string[], nodeId: string): string[] {
         : [...nodeIds, nodeId];
 }
 
+function haveSameGraphStructure(first: Graph, second: Graph): boolean {
+    const firstNodes = new Set(first.nodes.map(node => node.id));
+    const secondNodes = new Set(second.nodes.map(node => node.id));
+    if (firstNodes.size !== secondNodes.size || [...firstNodes].some(nodeId => !secondNodes.has(nodeId))) {
+        return false;
+    }
+
+    const normalizeEdge = ({ source, target }: Graph['edges'][number]) =>
+        source < target ? `${source}\u0000${target}` : `${target}\u0000${source}`;
+    const firstEdges = new Set(first.edges.map(normalizeEdge));
+    const secondEdges = new Set(second.edges.map(normalizeEdge));
+    return firstEdges.size === secondEdges.size && [...firstEdges].every(edge => secondEdges.has(edge));
+}
+
+function getInitialTheme(): 'light' | 'dark' {
+    if (typeof window === 'undefined') return 'light';
+
+    const savedTheme = localStorage.getItem('zero-forcing-theme');
+    if (savedTheme === 'light' || savedTheme === 'dark') return savedTheme;
+
+    // Preserve the theme chosen by versions that used the old settings store.
+    try {
+        const legacySettings = localStorage.getItem('zero-forcing-app-storage');
+        const legacyTheme = legacySettings ? JSON.parse(legacySettings)?.state?.theme : null;
+        return legacyTheme === 'dark' ? 'dark' : 'light';
+    } catch {
+        return 'light';
+    }
+}
+
 const App: FC = () => {
-    // App store
-    const {
-        theme,
-        toggleTheme,
-    } = useAppStore();
+    const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+    const toggleTheme = useCallback(() => {
+        setTheme(current => current === 'light' ? 'dark' : 'light');
+    }, []);
+
+    useEffect(() => {
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+        localStorage.setItem('zero-forcing-theme', theme);
+    }, [theme]);
 
     // Graph state with undo/redo
     const {
@@ -93,13 +121,12 @@ const App: FC = () => {
     const [selectedPathIndex, setSelectedPathIndex] = useState(0);
 
     // UI state
-    const [inputMode, setInputMode] = useState<'manual' | 'image' | 'visual'>('manual');
+    const [inputMode, setInputMode] = useState<'manual' | 'visual'>('manual');
     const [visualEditorTool, setVisualEditorTool] = useState<'select' | 'addNode' | 'addEdge' | 'remove'>('select');
     const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('efficient');
     const [competitiveStarterMode, setCompetitiveStarterMode] = useState<'automatic' | 'manual'>('automatic');
     const [animationState, setAnimationState] = useState<{ isPlaying: boolean; currentStep: number; history: string[][] } | null>(null);
     const [competitiveAnimationState, setCompetitiveAnimationState] = useState<{ isPlaying: boolean; currentStep: number } | null>(null);
-    const [playModeState, setPlayModeState] = useState<{ isActive: boolean; currentStep: number; userPath: GameState[] } | null>(null);
     const [sidebarTab, setSidebarTab] = useState<'input' | 'results'>('input');
     const [manualBlueSet, setManualBlueSet] = useState<string[]>([]);
     const [manualRedSet, setManualRedSet] = useState<string[]>([]);
@@ -110,27 +137,7 @@ const App: FC = () => {
         graphSvgRef.current = el;
     }, []);
 
-    const ai = useMemo(() => {
-        const apiKey = process.env.API_KEY;
-        if (!apiKey) {
-            console.warn("Gemini API key not found. Please check your .env.local file.");
-            return null;
-        }
-
-        console.log("Gemini API key loaded successfully");
-        return new GoogleGenAI({ apiKey });
-    }, []);
     const workerRef = useRef<Worker | null>(null);
-
-    // Keep older persisted modes aligned with the current UI.
-    useEffect(() => {
-        if (analysisMode === 'simultaneousCompetitive') {
-            setAnalysisMode('competitive');
-        } else if (analysisMode === 'manualDisjoint') {
-            setAnalysisMode('competitive');
-            setCompetitiveStarterMode('manual');
-        }
-    }, [analysisMode]);
 
 
 
@@ -185,7 +192,6 @@ const App: FC = () => {
         setCompetitiveResults(null);
         setAnimationState(null);
         setCompetitiveAnimationState(null);
-        setPlayModeState(null);
         setError(null);
     }, []);
 
@@ -235,7 +241,15 @@ const App: FC = () => {
         setSidebarTab('input');
     }, [setGraph, resetAllResults]);
 
-    function handleCalculate() {
+    function handleCalculate(graphOverride?: Graph) {
+        const graphToAnalyze = graphOverride ?? graph;
+        if (graphOverride && !haveSameGraphStructure(graph, graphOverride)) {
+            setGraph(graphOverride);
+            const validNodeIds = new Set(graphOverride.nodes.map(node => node.id));
+            setManualBlueSet(prev => prev.filter(nodeId => validNodeIds.has(nodeId)));
+            setManualRedSet(prev => prev.filter(nodeId => validNodeIds.has(nodeId)));
+        }
+
         setCalculationState('calculating');
         resetAllResults();
         setError(null);
@@ -246,58 +260,23 @@ const App: FC = () => {
         calculationIdRef.current++;
         const id = calculationIdRef.current;
         const isManualCompetitiveCalculation =
-            (analysisMode === 'competitive' || analysisMode === 'manualDisjoint' || analysisMode === 'simultaneousCompetitive') &&
+            analysisMode === 'competitive' &&
             competitiveStarterMode === 'manual';
 
         if (isManualCompetitiveCalculation) {
             workerRef.current.postMessage({
                 type: 'CALCULATE_MANUAL_COMPETITIVE',
-                graph,
+                graph: graphToAnalyze,
                 setBlue: manualBlueSet,
                 setRed: manualRedSet,
                 id
             });
-        } else if (analysisMode === 'competitive' || analysisMode === 'simultaneousCompetitive') {
-            workerRef.current.postMessage({ type: 'CALCULATE_COMPETITIVE', graph, id });
+        } else if (analysisMode === 'competitive') {
+            workerRef.current.postMessage({ type: 'CALCULATE_COMPETITIVE', graph: graphToAnalyze, id });
         } else {
-            workerRef.current.postMessage({ type: 'CALCULATE_ZERO_FORCING', graph, mode: analysisMode, id });
+            workerRef.current.postMessage({ type: 'CALCULATE_ZERO_FORCING', graph: graphToAnalyze, mode: analysisMode, id });
         }
     }
-
-    const handleImageAnalysis = useCallback(async (file: File) => {
-        if (!ai) {
-            setError("Gemini API key is not configured. Please add your API key to the environment variables.");
-            setCalculationState('error');
-            return;
-        }
-        
-        setCalculationState('calculating');
-        resetAllResults();
-        setError(null);
-        
-        try {
-            const newGraph = await getGraphFromImage(ai, file);
-            
-            // Validate that we got a meaningful graph
-            if (!newGraph.nodes || newGraph.nodes.length === 0) {
-                setError("No graph could be detected in the image. Please ensure the image clearly shows vertices and edges.");
-                setCalculationState('error');
-                return;
-            }
-            
-            handleGraphUpdate(newGraph);
-            setCalculationState('idle');
-        } catch (e: any) {
-            // Use the error message directly - it should already be specific from geminiService
-            const errorMessage = e?.message || "Failed to analyze image. Please check the browser console for more details.";
-            
-            // Log the full error for debugging
-            console.error("Image analysis error:", e);
-            
-            setError(errorMessage);
-            setCalculationState('error');
-        }
-    }, [ai, handleGraphUpdate, resetAllResults]);
 
     const handleSelectSet = useCallback((index: number) => {
         setSelectedSetIndex(index);
@@ -308,7 +287,6 @@ const App: FC = () => {
         setSelectedCompetitivePairIndex(index);
         setSelectedPathIndex(0); // Reset path index when pair changes
         setCompetitiveAnimationState(null);
-        setPlayModeState(null); // Reset play mode when pair changes
     }, []);
 
     const handleResetCompetition = useCallback(() => {
@@ -329,7 +307,6 @@ const App: FC = () => {
     const handleClearManualSets = useCallback(() => {
         setManualBlueSet([]);
         setManualRedSet([]);
-        setPlayModeState(null);
         setCompetitiveResults(null);
         setSelectedCompetitivePairIndex(0);
         setSelectedPathIndex(0);
@@ -337,20 +314,12 @@ const App: FC = () => {
 
     const selectedResult: ResultDetail | undefined = results?.results[selectedSetIndex];
     const selectedCompetitivePair = competitiveResults?.results[selectedCompetitivePairIndex];
-    const isManualCompetitiveMode = analysisMode === 'manualDisjoint';
-    const isIntegratedManualCompetitiveMode =
+    const isManualCompetitiveMode =
         analysisMode === 'competitive' && competitiveStarterMode === 'manual';
-    const isCompetitiveLikeMode =
-        analysisMode === 'competitive' ||
-        isManualCompetitiveMode;
+    const isCompetitiveLikeMode = analysisMode === 'competitive';
 
     const currentGameState: GameState | null = useMemo(() => {
         if (!isCompetitiveLikeMode || !selectedCompetitivePair) return null;
-        
-        // Use play mode path if active, otherwise use animation state
-        if (playModeState?.isActive && playModeState.userPath.length > 0) {
-            return playModeState.userPath[playModeState.currentStep] || null;
-        }
         
         // Get the history to use
         let historyToUse = selectedCompetitivePair.history;
@@ -364,7 +333,7 @@ const App: FC = () => {
         const currentStep = competitiveAnimationState?.currentStep ?? 0;
         
         return historyToUse[currentStep] || null;
-    }, [isCompetitiveLikeMode, selectedCompetitivePair, competitiveAnimationState, selectedPathIndex, playModeState]);
+    }, [isCompetitiveLikeMode, selectedCompetitivePair, competitiveAnimationState, selectedPathIndex]);
 
     const handleStartAnimation = useCallback(() => {
         if (selectedResult) {
@@ -435,33 +404,21 @@ const App: FC = () => {
         await exportCompetitiveHistoryAsZip(history, 'forcing-steps.zip');
     }, [exportCompetitiveHistoryAsZip]);
 
-    const handleExportPlayModeSteps = useCallback(async (history: GameState[]) => {
-        await exportCompetitiveHistoryAsZip(history, 'play-mode-steps.zip');
-    }, [exportCompetitiveHistoryAsZip]);
-
     const handleSetAnalysisMode = useCallback((mode: AnalysisMode) => {
-        const nextMode = mode === 'simultaneousCompetitive' ? 'competitive' : mode;
-        if (mode === 'manualDisjoint') {
-            setAnalysisMode('competitive');
-            setCompetitiveStarterMode('manual');
-        } else {
-            setAnalysisMode(nextMode);
-        }
+        setAnalysisMode(mode);
         resetAllResults();
         setCalculationState('idle');
         setSelectedPathIndex(0);
         setSelectedCompetitivePairIndex(0);
         setManualSelectionTarget('blue');
-        const isNextManualCompetitiveMode =
-            mode === 'manualDisjoint' ||
-            (nextMode === 'competitive' && competitiveStarterMode === 'manual');
+        const isNextManualCompetitiveMode = mode === 'competitive' && competitiveStarterMode === 'manual';
         if (!isNextManualCompetitiveMode) {
             setManualBlueSet([]);
             setManualRedSet([]);
         }
     }, [competitiveStarterMode, resetAllResults]);
 
-    const handleSetInputMode = useCallback((mode: 'manual' | 'image' | 'visual') => {
+    const handleSetInputMode = useCallback((mode: 'manual' | 'visual') => {
         setInputMode(mode);
         if (mode !== 'visual') setVisualEditorTool('select');
     }, []);
@@ -534,10 +491,8 @@ const App: FC = () => {
                                         >
                                             Input
                                             {sidebarTab === 'input' && (
-                                                <motion.div
-                                                    layoutId="activeTab"
+                                                <div
                                                     className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700 dark:bg-st-red-400"
-                                                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                                                 />
                                             )}
                                         </button>
@@ -551,32 +506,22 @@ const App: FC = () => {
                                         >
                                             Results
                                             {sidebarTab === 'results' && (
-                                                <motion.div
-                                                    layoutId="activeTab"
+                                                <div
                                                     className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700 dark:bg-st-red-400"
-                                                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                                                 />
                                             )}
                                         </button>
                                     </div>
 
                                     <div className="p-0 relative overflow-hidden min-w-0">
-                                        <AnimatePresence mode="wait">
                                             {sidebarTab === 'input' && (
-                                                <motion.div
-                                                    key="input-tab"
-                                                    initial={{ opacity: 0, x: -10 }}
-                                                    animate={{ opacity: 1, x: 0 }}
-                                                    exit={{ opacity: 0, x: 10 }}
-                                                    transition={{ duration: 0.2 }}
+                                                <div
                                                     className="p-3 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto overflow-x-hidden min-w-0"
                                                 >
                                                     <GraphInput
                                                         onGraphUpdate={handleGraphUpdate}
                                                         onCalculate={handleCalculate}
-                                                        onImageAnalysis={handleImageAnalysis}
                                                         isCalculating={calculationState === 'calculating'}
-                                                        geminiAvailable={!!ai}
                                                         inputMode={inputMode}
                                                         setInputMode={handleSetInputMode}
                                                         visualEditorTool={visualEditorTool}
@@ -592,30 +537,20 @@ const App: FC = () => {
                                                         setManualSelectionTarget={setManualSelectionTarget}
                                                         onClearManualSets={handleClearManualSets}
                                                     />
-                                                    <AnimatePresence>
-                                                        {calculationState === 'error' && (
-                                                            <motion.div
-                                                                initial={{ opacity: 0, y: -10 }}
-                                                                animate={{ opacity: 1, y: 0 }}
-                                                                exit={{ opacity: 0, y: -10 }}
+                                                    {calculationState === 'error' && (
+                                                            <div
                                                                 className="mt-3 bg-red-100 dark:bg-red-900/30 border-l-4 border-red-500 text-red-700 dark:text-red-300 p-3 rounded-md text-sm"
                                                                 role="alert"
                                                             >
                                                                 <p className="font-bold">Error</p>
                                                                 <p>{error}</p>
-                                                            </motion.div>
+                                                            </div>
                                                         )}
-                                                    </AnimatePresence>
-                                                </motion.div>
+                                                </div>
                                             )}
 
                                             {sidebarTab === 'results' && (results || competitiveResults) && (
-                                                <motion.div
-                                                    key="results-tab"
-                                                    initial={{ opacity: 0, x: 10 }}
-                                                    animate={{ opacity: 1, x: 0 }}
-                                                    exit={{ opacity: 0, x: -10 }}
-                                                    transition={{ duration: 0.2 }}
+                                                <div
                                                     className="p-3 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto overflow-x-hidden min-w-0"
                                                 >
                                                     <ResultsDisplay
@@ -639,9 +574,8 @@ const App: FC = () => {
                                                         onExportAllStandardSteps={handleExportAllStandardSteps}
                                                         onExportAllCompetitiveSteps={handleExportAllCompetitiveSteps}
                                                     />
-                                                </motion.div>
+                                                </div>
                                             )}
-                                        </AnimatePresence>
                                     </div>
                                 </div>
                     </div>
@@ -679,25 +613,21 @@ const App: FC = () => {
                                 analysisMode={analysisMode}
                                 gameState={currentGameState}
                                 initialBlue={new Set(
-                                    (isManualCompetitiveMode || isIntegratedManualCompetitiveMode)
+                                    isManualCompetitiveMode
                                         ? (selectedCompetitivePair?.setBlue ?? manualBlueSet)
                                         : (selectedCompetitivePair?.setBlue ?? [])
                                 )}
                                 initialRed={new Set(
-                                    (isManualCompetitiveMode || isIntegratedManualCompetitiveMode)
+                                    isManualCompetitiveMode
                                         ? (selectedCompetitivePair?.setRed ?? manualRedSet)
                                         : (selectedCompetitivePair?.setRed ?? [])
                                 )}
                                 competitiveStarterMode={competitiveStarterMode}
-                                playModeState={playModeState}
-                                setPlayModeState={setPlayModeState}
-                                selectedCompetitivePair={selectedCompetitivePair}
                                 manualSelectionTarget={manualSelectionTarget}
                                 onManualSetNodeToggle={handleManualSetNodeToggle}
                                 transparentBg={transparentBg}
                                 onTransparentBgChange={setTransparentBg}
                                 svgRefCallback={svgRefCallback}
-                                onExportPlayModeSteps={handleExportPlayModeSteps}
                             />
                         </div>
                     </div>

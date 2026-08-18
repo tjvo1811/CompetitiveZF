@@ -1,6 +1,6 @@
 # Zero forcing rules (this app)
 
-This document describes how **zero forcing** and the **competitive variants** behave in this codebase. The main implementation lives in `services/graphService.ts`; analysis mode labels appear in `components/GraphInput.tsx`.
+This document describes how **standard** and **competitive zero forcing** behave in this codebase. The main implementation lives in `services/graphService.ts`; analysis mode labels appear in `components/GraphInput.tsx`.
 
 ---
 
@@ -24,52 +24,45 @@ This document describes how **zero forcing** and the **competitive variants** be
 
 ---
 
-## Competitive propagation (sequential, two colors)
+## Competitive zero forcing
 
-Two colors (**blue** and **red**) spread on the same graph. Only vertices that already have a color can act as forcors for that color.
+At the start, the vertices are partitioned into disjoint **blue**, **red**, and **uncolored** sets. Purple is initially empty.
 
-### When may a colored vertex force?
+### One simultaneous round
 
-Look at all neighbors of a vertex of the **current player’s** color. There must be **exactly one** neighbor that is either **uncolored** or **the opponent’s color**. Every other neighbor must be the **same color as the mover** (allies).
+1. Using the coloring at the start of the round, inspect every red and blue vertex.
+2. A red or blue vertex forces when it has **exactly one uncolored neighbor**. Its force is directed at that unique uncolored neighbor.
+3. Count the legal red and blue forces received by each uncolored target.
+4. Apply all results together:
+   - more red forces: the target becomes red;
+   - more blue forces: the target becomes blue;
+   - an equal positive number of red and blue forces: the target becomes purple;
+   - no forces: the target remains uncolored.
 
-### Does the force succeed?
+Newly colored vertices cannot force until the next round. Previously colored vertices retain their colors, so competitive forcing never recolors or flips a vertex.
 
-- **Uncolored target:** The force **always** succeeds (first come, first served; the opponent may contest later).
-- **Opponent-colored target:** The force succeeds only if, among the target’s **colored** neighbors, the mover’s color has a **strict majority** over the opponent’s count (`>` not `>=`).
+### Purple vertices
 
-If no successful move exists, the player **passes** (state unchanged).
+A purple vertex is **colored** when the unique-uncolored-neighbor condition is checked. It may therefore help a red or blue vertex become eligible to force. Purple never performs a force and contributes no red or blue vote to a target.
 
-### Turn order and end of game
+### End states
 
-- **Red** moves first, then **blue**, alternating.
-- The simulation stops when **every** vertex has a color, or when **two consecutive** turns are passes (**stalemate**).
-- **Fair play:** If the game ends after **red** took the last real turn, the history appends an extra **blue pass** so both sides have a balanced number of turns in the log.
+- **Complete:** every vertex is red, blue, or purple.
+- **Incomplete:** uncolored vertices remain, but no legal force is available.
 
 ### Automatic starter selection
 
-- **Competitive propagation:** Pairs of **disjoint** minimum zero forcing sets (from all enumerated minimum sets), in both orders (A vs B and B vs A).
-
----
-
-## Simultaneous competitive propagation
-
-Each **round**, both colors compute all legal forcing moves (same “exactly one non-ally neighbor” condition as in the sequential game, with **ally** = same color). All resolutions for that round are applied **together**.
-
-**Blank vertex targeted by both colors:** Compare **support** on that vertex: count blue and red neighbors. If red support is greater, the vertex becomes red; if blue is greater, blue; if **equal**, the vertex becomes **purple** (contested).
-
-**Purple neighbors in support counts:** A **purple** neighbor is counted as supporting **both** blue and red when tallying support for conflict resolution.
-
-**Flipping an opponent-colored vertex:** Still requires **strict majority** of the attacker’s color over the defender’s on that vertex (same idea as sequential mode, applied in the simultaneous resolver).
+- The app pairs **disjoint minimum standard zero-forcing sets** and evaluates both assignments of each pair to blue and red.
 
 ---
 
 ## Manual competitive modes
 
-Constraints enforced before running the competitive simulation:
+Manual starter selection enforces only the initial conditions of the competitive rule:
 
 | Mode | Requirements |
 |------|----------------|
-| **Manual disjoint** | Blue and red are **nonempty**, **disjoint**, use only vertices in the graph, and **each** color’s set must be a **standard** zero forcing set on its own. |
+| **Manual disjoint** | Blue and red are **nonempty**, **disjoint**, and use only vertices in the graph. The selected pair is run exactly as assigned. |
 
 ---
 
@@ -78,8 +71,7 @@ Constraints enforced before running the competitive simulation:
 | Topic | Location |
 |-------|----------|
 | Standard propagation history | `getPropagationHistory` in `services/graphService.ts` |
-| Sequential competitive moves | `getAllPossibleMoves`, `runCompetitiveSimulation` |
-| Simultaneous rounds | `runSimultaneousCompetitiveSimulation`, `collectSimultaneousCandidates`, `countSimultaneousSupport` |
+| Simultaneous competitive rounds | `runCompetitiveSimulation`, `collectCompetitiveForceCounts` |
 | Manual validation | `analyzeManualCompetitivePropagation` |
 
 ---

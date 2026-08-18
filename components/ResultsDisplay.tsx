@@ -59,22 +59,12 @@ interface ResultsDisplayProps {
     onExportAllCompetitiveSteps?: (history: GameState[]) => Promise<void>;
 }
 
-function getCompetitiveModeContent(analysisMode: AnalysisMode) {
-    switch (analysisMode) {
-        case 'manualDisjoint':
-            return {
-                title: 'Competitive Zero Forcing',
-                pairLabel: 'Manual Disjoint Pair(s)',
-                emptyStateMessage: 'No valid manual disjoint pair is available for the current selection.',
-            };
-        case 'competitive':
-        default:
-            return {
-                title: 'Competitive Zero Forcing',
-                pairLabel: 'Disjoint Pair(s)',
-                emptyStateMessage: 'No disjoint efficient sets found.',
-            };
-    }
+function getCompetitiveModeContent() {
+    return {
+        title: 'Competitive Zero Forcing',
+        pairLabel: 'Disjoint Pair(s)',
+        emptyStateMessage: 'No disjoint minimum zero-forcing sets found.',
+    };
 }
 
 function getSearchNodes(searchQuery: string): string[] {
@@ -86,11 +76,11 @@ function getSearchNodes(searchQuery: string): string[] {
 }
 
 function countColors(state: GameState | null) {
-    const counts = { blue: 0, red: 0 };
+    const counts = { blue: 0, red: 0, purple: 0 };
     if (!state) return counts;
 
     for (const color of state.values()) {
-        if (color === 'blue' || color === 'red') counts[color]++;
+        counts[color]++;
     }
     return counts;
 }
@@ -123,7 +113,7 @@ function getStandardModeContent(analysisMode: AnalysisMode) {
 }
 
 const ResultsDisplay: FC<ResultsDisplayProps> = (props) => {
-    if (props.analysisMode === 'competitive' || props.analysisMode === 'simultaneousCompetitive' || props.analysisMode === 'manualDisjoint') {
+    if (props.analysisMode === 'competitive') {
         return <CompetitiveDisplay {...props} />;
     }
     return <StandardDisplay {...props} />;
@@ -153,7 +143,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
     // Use external path index if provided, otherwise use internal state
     const selectedPathIndex = externalSelectedPathIndex !== undefined ? externalSelectedPathIndex : internalSelectedPathIndex;
     const setSelectedPathIndex = onSelectPath ?? setInternalSelectedPathIndex;
-    const { title, pairLabel, emptyStateMessage } = getCompetitiveModeContent(analysisMode);
+    const { title, pairLabel, emptyStateMessage } = getCompetitiveModeContent();
     // Clear search and reset sub-tab when results change
     useEffect(() => {
         setSearchQuery('');
@@ -281,7 +271,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
 
     const nodeCounts = useMemo(() => countColors(gameState), [gameState]);
     const finalCounts = useMemo(() => {
-        if (!currentHistory.length) return { blue: 0, red: 0 };
+        if (!currentHistory.length) return { blue: 0, red: 0, purple: 0 };
         const finalState = currentHistory[currentHistory.length - 1] ?? null;
         return countColors(finalState);
     }, [currentHistory]);
@@ -310,7 +300,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
         >
             <motion.h2 variants={itemVariants} className="text-sm font-semibold text-slate-700 dark:text-slate-300 leading-snug">{title}</motion.h2>
 
-            <motion.div variants={itemVariants} className="grid grid-cols-2 gap-1.5 text-center min-w-0">
+            <motion.div variants={itemVariants} className="grid grid-cols-3 gap-1.5 text-center min-w-0">
                 <motion.div
                     variants={statsVariants}
                     className="bg-blue-100 dark:bg-blue-900/30 p-1.5 rounded-md min-w-0"
@@ -341,6 +331,21 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                     </motion.p>
                     <p className="text-[10px] text-red-600/80 dark:text-red-300/80">Final {finalCounts.red}</p>
                 </motion.div>
+                <motion.div
+                    variants={statsVariants}
+                    className="bg-purple-100 dark:bg-purple-900/30 p-1.5 rounded-md min-w-0"
+                >
+                    <p className="text-[10px] font-medium text-purple-600 dark:text-purple-400">Purple</p>
+                    <motion.p
+                        key={`purple-${nodeCounts.purple}`}
+                        initial={{ scale: 1.2, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="text-base font-bold text-purple-700 dark:text-purple-300 leading-tight"
+                    >
+                        {nodeCounts.purple}
+                    </motion.p>
+                    <p className="text-[10px] text-purple-600/80 dark:text-purple-300/80">Final {finalCounts.purple}</p>
+                </motion.div>
             </motion.div>
 
             <motion.div
@@ -363,7 +368,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
-                                        <>A player's turn has two move types. First, a <span className="font-semibold">forcing move</span> colors a node's only uncolored neighbor, but only if all other neighbors are the same color. If no forcing move is made, a <span className="font-semibold">majority vote</span> colors uncolored nodes (no tie-breakers) or flips opponent nodes.</>
+                                        <>In each round, every red and blue vertex with exactly one uncolored neighbor forces that neighbor. Forces are counted simultaneously: the greater count wins, and a positive tie makes the target purple. Purple is colored but cannot force.</>
                                     </motion.p>
                                 ) : (
                                     <motion.p
@@ -373,7 +378,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
-                                        <>A player's turn has two move types: <span className="font-semibold">Forcing Move</span> or <span className="font-semibold">Majority Vote</span>.</>
+                                        <>Red and blue force <span className="font-semibold">simultaneously</span>; a tied target becomes purple.</>
                                     </motion.p>
                                 )}
                             </AnimatePresence>

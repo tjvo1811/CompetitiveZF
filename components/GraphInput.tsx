@@ -1,16 +1,14 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
-import type { ChangeEvent, DragEvent, FC } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import type { ChangeEvent, FC } from 'react';
 import type { Graph, AnalysisMode } from '../types';
-import { UploadCloudIcon, MousePointerIcon, PlusCircleIcon, Share2Icon, Trash2Icon, ChevronDownIcon } from './IconComponents';
+import { MousePointerIcon, PlusCircleIcon, Share2Icon, Trash2Icon, ChevronDownIcon } from './IconComponents';
 
 interface GraphInputProps {
     onGraphUpdate: (graph: Graph) => void;
-    onCalculate: () => void;
-    onImageAnalysis: (file: File) => void;
+    onCalculate: (graphOverride?: Graph) => void;
     isCalculating: boolean;
-    geminiAvailable: boolean;
-    inputMode: 'manual' | 'image' | 'visual';
-    setInputMode: (mode: 'manual' | 'image' | 'visual') => void;
+    inputMode: 'manual' | 'visual';
+    setInputMode: (mode: 'manual' | 'visual') => void;
     visualEditorTool: 'select' | 'addNode' | 'addEdge' | 'remove';
     setVisualEditorTool: (tool: 'select' | 'addNode' | 'addEdge' | 'remove') => void;
     graph: Graph;
@@ -42,10 +40,6 @@ function useDebounce<T>(value: T, delay: number): T {
     return debouncedValue;
 }
 
-// Constants for file validation
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-const ALLOWED_FILE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'application/pdf'];
-
 const analysisModeSections: Array<{
     id: 'standard' | 'competitive';
     title: string;
@@ -71,7 +65,7 @@ const analysisModeSections: Array<{
         title: 'Competitive Zero Forcing',
         collapsible: false,
         modes: [
-            { value: 'competitive', label: 'Competitive Zero Forcing', description: 'Blue and Red alternate legal forcing moves.' }
+            { value: 'competitive', label: 'Competitive Zero Forcing', description: 'Blue and Red force simultaneously in rounds.' }
         ]
     }
 ];
@@ -139,23 +133,10 @@ function haveSameGraphStructure(first: Graph, second: Graph): boolean {
         ![...firstEdges].some(edge => !secondEdges.has(edge));
 }
 
-function validateFile(file: File): string | null {
-    if (!ALLOWED_FILE_TYPES.includes(file.type)) {
-        return `Invalid file type "${file.type}". Please upload an image (PNG, JPG, GIF, WebP) or PDF.`;
-    }
-    if (file.size > MAX_FILE_SIZE) {
-        const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
-        return `File size (${sizeMB}MB) exceeds the 10MB limit.`;
-    }
-    return null;
-}
-
 const GraphInput: FC<GraphInputProps> = ({
     onGraphUpdate,
     onCalculate,
-    onImageAnalysis,
     isCalculating,
-    geminiAvailable,
     inputMode,
     setInputMode,
     visualEditorTool,
@@ -172,18 +153,14 @@ const GraphInput: FC<GraphInputProps> = ({
     onClearManualSets
 }) => {
     const [text, setText] = useState('a-b, b-c, c-d, d-e, e-f, f-g, g-h, h-c');
-    const fileInputRef = useRef<HTMLInputElement>(null);
+    const textInputRef = useRef<HTMLTextAreaElement>(null);
     const debouncedText = useDebounce(text, 300);
     const isUpdatingFromGraph = useRef(false);
+    const pendingAnalyzedText = useRef<string | null>(null);
     const [expandedSections, setExpandedSections] = useState<Record<'standard' | 'competitive', boolean>>({
         standard: false,
         competitive: true
     });
-    // Image upload states
-    const [isDragging, setIsDragging] = useState(false);
-    const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
-    const [fileError, setFileError] = useState<string | null>(null);
-
     // Sync text when graph changes externally (e.g., from visual editor)
     useEffect(() => {
         // Skip if we're the ones updating the graph from text
@@ -201,6 +178,11 @@ const GraphInput: FC<GraphInputProps> = ({
     // Auto-update graph when text changes (debounced)
     useEffect(() => {
         if (inputMode === 'manual' && debouncedText.trim()) {
+            if (pendingAnalyzedText.current !== null) {
+                if (debouncedText !== pendingAnalyzedText.current) return;
+                pendingAnalyzedText.current = null;
+            }
+
             const newGraph = parseTextToGraph(debouncedText);
             if (!haveSameGraphStructure(graph, newGraph)) {
                 isUpdatingFromGraph.current = true;
@@ -208,12 +190,6 @@ const GraphInput: FC<GraphInputProps> = ({
             }
         }
     }, [debouncedText, inputMode, onGraphUpdate, graph]);
-
-    const parseAndSetGraph = () => {
-        const newGraph = parseTextToGraph(text);
-        isUpdatingFromGraph.current = true;
-        onGraphUpdate(newGraph);
-    };
 
     const handleClearGraph = () => {
         if (window.confirm("Are you sure you want to remove the whole graph? This action cannot be undone.")) {
@@ -225,59 +201,15 @@ const GraphInput: FC<GraphInputProps> = ({
         setText(e.target.value);
     };
 
-    // Handle file processing (used by both click and drag-and-drop)
-    const handleFile = useCallback((file: File) => {
-        setFileError(null);
-        
-        const validationError = validateFile(file);
-        if (validationError) {
-            setFileError(validationError);
-            setSelectedFileName(null);
-            return;
-        }
-        
-        setSelectedFileName(file.name);
-        onImageAnalysis(file);
-        
-        // Reset file input to allow re-uploading the same file
-        if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-        }
-    }, [onImageAnalysis]);
-
-    const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) handleFile(file);
-    };
-
-    // Drag and drop handlers
-    const handleDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsDragging(true);
-    }, []);
-
-    const handleDragLeave = useCallback((e: DragEvent<HTMLDivElement>) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsDragging(false);
-    }, []);
-
-    const handleDrop = useCallback((e: DragEvent<HTMLDivElement>) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsDragging(false);
-        
-        const files = e.dataTransfer.files;
-        if (files.length > 0) {
-            handleFile(files[0]);
-        }
-    }, [handleFile]);
-
     const handleAnalyze = () => {
         if (inputMode === 'manual') {
-            parseAndSetGraph();
-            setTimeout(onCalculate, 0); // Allow state to update before calculating
+            const currentText = textInputRef.current?.value ?? text;
+            const newGraph = parseTextToGraph(currentText);
+            if (!haveSameGraphStructure(graph, newGraph)) {
+                isUpdatingFromGraph.current = true;
+                pendingAnalyzedText.current = currentText;
+            }
+            onCalculate(newGraph);
         } else {
             onCalculate();
         }
@@ -289,7 +221,7 @@ const GraphInput: FC<GraphInputProps> = ({
     const activeToolClasses = "bg-st-red-600 text-white";
     const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
     const isCompetitiveMode = analysisMode === 'competitive';
-    const manualModeDescription = 'Choose a target color, then click nodes in the graph to build two disjoint starter sets for competitive forcing.';
+    const manualModeDescription = 'Choose a color, then click nodes to build two nonempty, disjoint starter sets. The result may be complete or incomplete.';
     const toggleAnalysisSection = (sectionId: 'standard' | 'competitive') => {
         setExpandedSections(prev => ({ ...prev, [sectionId]: !prev[sectionId] }));
     };
@@ -313,6 +245,7 @@ const GraphInput: FC<GraphInputProps> = ({
                 <div className="space-y-2">
                     <p className="text-xs text-slate-500 dark:text-slate-400">Enter edges separated by commas (e.g., a-b, b-c).</p>
                     <textarea
+                        ref={textInputRef}
                         value={text}
                         onChange={handleTextChange}
                         className="w-full h-20 p-2 text-sm border border-slate-300 dark:border-slate-600 rounded-md focus:ring-2 focus:ring-st-red-500 focus:border-st-red-500 transition bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100"
@@ -333,66 +266,6 @@ const GraphInput: FC<GraphInputProps> = ({
                         </div>
                         <button onClick={handleClearGraph} className="p-1.5 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-st-red-500 hover:text-white border border-slate-200 dark:border-slate-600 rounded-md transition-colors" aria-label="Clear Graph" title="Remove Whole Graph"><Trash2Icon className="h-4 w-4" /></button>
                     </div>
-                </div>
-            )}
-
-            {inputMode === 'image' && (
-                <div className="space-y-3">
-                    <p className="text-sm text-slate-500 dark:text-slate-400">Upload an image or PDF of a graph for Gemini to analyze.</p>
-                    <div
-                        className={`border-2 border-dashed rounded-md p-4 text-center transition-all duration-200 ${
-                            isCalculating 
-                                ? 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 cursor-wait' 
-                                : isDragging 
-                                    ? 'border-st-red-500 bg-st-red-50 dark:bg-st-red-900/20 scale-[1.02]' 
-                                    : 'border-slate-300 dark:border-slate-600 cursor-pointer hover:border-st-red-500 hover:bg-slate-50 dark:hover:bg-slate-800'
-                        }`}
-                        onClick={() => !isCalculating && fileInputRef.current?.click()}
-                        onDragOver={handleDragOver}
-                        onDragLeave={handleDragLeave}
-                        onDrop={handleDrop}
-                    >
-                        {isCalculating ? (
-                            <>
-                                <svg className="animate-spin mx-auto h-8 w-8 text-st-red-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                </svg>
-                                <p className="mt-2 text-sm font-medium text-st-red-600 dark:text-st-red-400">
-                                    Analyzing image with Gemini...
-                                </p>
-                                {selectedFileName && (
-                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{selectedFileName}</p>
-                                )}
-                            </>
-                        ) : isDragging ? (
-                            <>
-                                <UploadCloudIcon className="mx-auto h-8 w-8 text-st-red-500" />
-                                <p className="mt-2 text-sm font-semibold text-st-red-600 dark:text-st-red-400">
-                                    Drop your file here
-                                </p>
-                            </>
-                        ) : (
-                            <>
-                                <UploadCloudIcon className="mx-auto h-8 w-8 text-slate-400" />
-                                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                                    <span className="font-semibold text-st-red-600 dark:text-st-red-400">Click to upload</span> or drag and drop
-                                </p>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">PNG, JPG, GIF, WebP, PDF up to 10MB</p>
-                                {selectedFileName && !fileError && (
-                                    <p className="text-xs text-green-600 dark:text-green-400 mt-2 font-medium">
-                                        Last uploaded: {selectedFileName}
-                                    </p>
-                                )}
-                            </>
-                        )}
-                    </div>
-                    {fileError && (
-                        <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg p-3">
-                            <p className="text-sm text-red-600 dark:text-red-400">{fileError}</p>
-                        </div>
-                    )}
-                    <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*,application/pdf" />
                 </div>
             )}
 

@@ -231,9 +231,9 @@ export function useCommandPalette(options: {
     onAnalyze: () => void;
     onReset: () => void;
     onToggleTheme: () => void;
-    onSetInputMode: (mode: 'manual' | 'image' | 'visual') => void;
+    onSetInputMode: (mode: 'manual' | 'visual') => void;
     onSetAnalysisMode: (mode: AnalysisMode) => void;
-    inputMode: 'manual' | 'image' | 'visual';
+    inputMode: 'manual' | 'visual';
     analysisMode: AnalysisMode;
 }) {
     const [isOpen, setIsOpen] = useState(false);
