@@ -6,22 +6,22 @@ import GraphInput from './components/GraphInput';
 import GraphDisplay from './components/GraphDisplay';
 import ResultsDisplay from './components/ResultsDisplay';
 import CommandPalette, { useCommandPalette } from './components/CommandPalette';
-import { GithubIcon } from './components/IconComponents';
 import { GraphPresets } from './components/GraphPresets';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { exportAllSteps as exportAllStepsUtil } from './utils/exportGraph';
+import { haveSameGraphStructure } from './services/graphFormat';
 
 
 const DEFAULT_GRAPH: Graph = {
     nodes: [
-        { id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' },
-        { id: 'f' }, { id: 'g' }, { id: 'h' }
+        { id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }, { id: '5' },
+        { id: '6' }, { id: '7' }, { id: '8' }
     ],
     edges: [
-        { source: 'a', target: 'b' }, { source: 'b', target: 'c' }, { source: 'c', target: 'd' },
-        { source: 'd', target: 'e' }, { source: 'e', target: 'f' }, { source: 'f', target: 'g' },
-        { source: 'g', target: 'h' }, { source: 'h', target: 'c' }
+        { source: '1', target: '2' }, { source: '2', target: '3' }, { source: '3', target: '4' },
+        { source: '4', target: '5' }, { source: '5', target: '6' }, { source: '6', target: '7' },
+        { source: '7', target: '8' }, { source: '8', target: '3' }
     ]
 };
 
@@ -33,9 +33,9 @@ const analysisModeLabels: Record<AnalysisMode, string> = {
 };
 
 const competitiveNodeColors: Record<string, string> = {
-    blue: '#2563eb',
-    red: '#dc2626',
-    purple: '#9333ea',
+    blue: '#2f5da8',
+    red: '#c4473d',
+    purple: '#7651a8',
 };
 
 function setSvgNodeFills(
@@ -55,20 +55,6 @@ function toggleNode(nodeIds: string[], nodeId: string): string[] {
     return nodeIds.includes(nodeId)
         ? nodeIds.filter(id => id !== nodeId)
         : [...nodeIds, nodeId];
-}
-
-function haveSameGraphStructure(first: Graph, second: Graph): boolean {
-    const firstNodes = new Set(first.nodes.map(node => node.id));
-    const secondNodes = new Set(second.nodes.map(node => node.id));
-    if (firstNodes.size !== secondNodes.size || [...firstNodes].some(nodeId => !secondNodes.has(nodeId))) {
-        return false;
-    }
-
-    const normalizeEdge = ({ source, target }: Graph['edges'][number]) =>
-        source < target ? `${source}\u0000${target}` : `${target}\u0000${source}`;
-    const firstEdges = new Set(first.edges.map(normalizeEdge));
-    const secondEdges = new Set(second.edges.map(normalizeEdge));
-    return firstEdges.size === secondEdges.size && [...firstEdges].every(edge => secondEdges.has(edge));
 }
 
 function getInitialTheme(): 'light' | 'dark' {
@@ -106,7 +92,6 @@ const App: FC = () => {
         redo,
         canUndo,
         canRedo,
-        reset: resetUndoHistory,
     } = useUndoRedo(DEFAULT_GRAPH);
 
 
@@ -317,6 +302,26 @@ const App: FC = () => {
     const isManualCompetitiveMode =
         analysisMode === 'competitive' && competitiveStarterMode === 'manual';
     const isCompetitiveLikeMode = analysisMode === 'competitive';
+    const coloredNodes = useMemo(
+        () => new Set(animationState?.history[animationState.currentStep] ?? selectedResult?.set ?? []),
+        [animationState, selectedResult]
+    );
+    const highlightedNodes = useMemo(
+        () => new Set(selectedResult?.set ?? []),
+        [selectedResult]
+    );
+    const initialBlueNodes = useMemo(
+        () => new Set(isManualCompetitiveMode
+            ? (selectedCompetitivePair?.setBlue ?? manualBlueSet)
+            : (selectedCompetitivePair?.setBlue ?? [])),
+        [isManualCompetitiveMode, selectedCompetitivePair, manualBlueSet]
+    );
+    const initialRedNodes = useMemo(
+        () => new Set(isManualCompetitiveMode
+            ? (selectedCompetitivePair?.setRed ?? manualRedSet)
+            : (selectedCompetitivePair?.setRed ?? [])),
+        [isManualCompetitiveMode, selectedCompetitivePair, manualRedSet]
+    );
 
     const currentGameState: GameState | null = useMemo(() => {
         if (!isCompetitiveLikeMode || !selectedCompetitivePair) return null;
@@ -440,83 +445,74 @@ const App: FC = () => {
     });
 
     return (
-        <div className="min-h-screen flex flex-col">
+        <div className="lab-shell min-h-screen lg:h-screen flex flex-col lg:overflow-hidden">
             {/* Header */}
-            <header className="bg-st-red-700 shadow-md sticky top-0 z-10">
-                <div className="w-full px-3 sm:px-4.5 lg:px-6">
-                    <div className="relative flex justify-between items-center py-2.25">
+            <header className="lab-header sticky top-0 z-10 shrink-0">
+                <div className="w-full px-3 sm:px-5">
+                    <div className="relative flex h-[49px] justify-between items-center">
                         <div className="flex items-center z-10">
-                            <img src="/st-thomas-logo.png" alt="University of St. Thomas Logo" className="h-10.5 w-auto" />
+                            <img src="/st-thomas-logo.png" alt="University of St. Thomas Logo" className="h-8.5 w-auto" />
                         </div>
 
-                        <h1 className="absolute left-1/2 -translate-x-1/2 text-[15px] sm:text-lg font-bold text-white tracking-tight whitespace-nowrap">Zero Forcing Set Analyzer</h1>
+                        <h1 className="lab-wordmark absolute left-1/2 -translate-x-1/2 whitespace-nowrap">ZF LAB</h1>
 
                         <div className="flex items-center space-x-1.5 z-10">
                             <button
                                 onClick={toggleTheme}
-                                className="text-white/90 hover:text-white transition-colors p-1.5 rounded-md hover:bg-white/10"
+                                className="text-white/85 hover:text-white transition-colors p-1.5 border border-transparent hover:border-white/30 rounded-[2px]"
                                 aria-label="Toggle theme"
                             >
                                 {theme === 'dark' ? <Sun className="h-[15px] w-[15px]" /> : <Moon className="h-[15px] w-[15px]" />}
                             </button>
-                            <a
-                                href="https://github.com/tjvo1811/zero-forcing-set-analyzer-ver.-2"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-white/90 hover:text-white transition-colors p-1.5 rounded-md hover:bg-white/10"
-                                aria-label="View on GitHub"
-                            >
-                                <GithubIcon className="h-[18px] w-[18px]" />
-                            </a>
                         </div>
                     </div>
                 </div>
             </header>
 
             {/* Main content wrapper - gets dark mode */}
-            <div className={`flex-grow flex flex-col ${theme === 'dark' ? 'dark bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-800'}`}>
+            <div className={`flex-grow min-h-0 flex flex-col ${theme === 'dark' ? 'dark' : ''}`}>
             {/* Main content */}
-            <main className="flex-grow w-full max-w-screen-2xl mx-auto p-4 sm:p-6 lg:p-8">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full min-w-0">
+            <main className="flex-grow min-h-0 w-full p-3 sm:p-4 overflow-auto lg:overflow-hidden">
+                <div className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-3 h-full min-w-0">
                     {/* Sidebar */}
-                    <div className="lg:col-span-3 space-y-4 min-w-0">
-                                <div className="card overflow-hidden min-w-0">
-                                    <div className="flex border-b border-slate-200 dark:border-slate-700">
+                    <div className="lab-sidebar min-w-0 min-h-0">
+                                <div className="lab-panel overflow-hidden min-w-0 h-full min-h-0 flex flex-col">
+                                    <div className="flex shrink-0 border-b border-[var(--lab-line)]">
                                         <button
                                             onClick={() => setSidebarTab('input')}
-                                            className={`flex-1 py-2 px-2 text-xs font-medium text-center transition-colors relative min-w-0 ${sidebarTab === 'input'
-                                                ? 'bg-white dark:bg-slate-800 text-st-red-700 dark:text-st-red-400'
-                                                : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                            className={`lab-mono flex-1 py-2.5 px-2 text-[11px] font-bold tracking-[0.08em] uppercase text-center transition-colors relative min-w-0 ${sidebarTab === 'input'
+                                                ? 'bg-[var(--lab-panel)] text-st-red-700 dark:text-amber-400'
+                                                : 'bg-black/[0.025] dark:bg-white/[0.025] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
                                                 }`}
                                         >
-                                            Input
+                                            01 Input
                                             {sidebarTab === 'input' && (
                                                 <div
-                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700 dark:bg-st-red-400"
+                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--lab-red)] dark:bg-[var(--lab-amber)]"
                                                 />
                                             )}
                                         </button>
                                         <button
                                             onClick={() => setSidebarTab('results')}
                                             disabled={!results && !competitiveResults}
-                                            className={`flex-1 py-2 px-2 text-xs font-medium text-center transition-colors relative min-w-0 ${sidebarTab === 'results'
-                                                ? 'bg-white dark:bg-slate-800 text-st-red-700 dark:text-st-red-400'
-                                                : 'bg-slate-50 dark:bg-slate-900 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed'
+                                            className={`lab-mono flex-1 py-2.5 px-2 text-[11px] font-bold tracking-[0.08em] uppercase text-center transition-colors relative min-w-0 ${sidebarTab === 'results'
+                                                ? 'bg-[var(--lab-panel)] text-st-red-700 dark:text-amber-400'
+                                                : 'bg-black/[0.025] dark:bg-white/[0.025] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 disabled:opacity-35 disabled:cursor-not-allowed'
                                                 }`}
                                         >
-                                            Results
+                                            02 Results
                                             {sidebarTab === 'results' && (
                                                 <div
-                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-st-red-700 dark:bg-st-red-400"
+                                                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--lab-red)] dark:bg-[var(--lab-amber)]"
                                                 />
                                             )}
                                         </button>
                                     </div>
 
-                                    <div className="p-0 relative overflow-hidden min-w-0">
+                                    <div className="p-0 relative overflow-hidden min-w-0 min-h-0 flex-1">
                                             {sidebarTab === 'input' && (
                                                 <div
-                                                    className="p-3 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto overflow-x-hidden min-w-0"
+                                                    className="p-4 custom-scrollbar h-full overflow-y-auto overflow-x-hidden min-w-0"
                                                 >
                                                     <GraphInput
                                                         onGraphUpdate={handleGraphUpdate}
@@ -551,7 +547,7 @@ const App: FC = () => {
 
                                             {sidebarTab === 'results' && (results || competitiveResults) && (
                                                 <div
-                                                    className="p-3 custom-scrollbar max-h-[calc(100vh-200px)] overflow-y-auto overflow-x-hidden min-w-0"
+                                                    className="p-4 custom-scrollbar h-full overflow-y-auto overflow-x-hidden min-w-0"
                                                 >
                                                     <ResultsDisplay
                                                         results={results}
@@ -581,10 +577,10 @@ const App: FC = () => {
                     </div>
 
                     {/* Graph visualization */}
-                    <div className="lg:col-span-9 card p-4 flex flex-col min-h-[500px] lg:min-h-0">
-                        <div className="flex justify-between items-center mb-2">
+                    <div className="lab-panel flex flex-col min-h-[520px] lg:min-h-0 overflow-hidden">
+                        <div className="flex min-h-11 shrink-0 justify-between items-center border-b border-[var(--lab-line)] px-3 py-1.5">
                             <div className="flex items-center gap-3">
-                                <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Graph Visualization</h2>
+                                <h2 className="lab-section-label text-[var(--lab-ink)]">Graph View</h2>
                                 <GraphPresets onSelectGraph={handleGraphUpdate} />
                             </div>
                             <div className="flex items-center space-x-2 text-xs text-slate-500 dark:text-slate-400">
@@ -600,11 +596,11 @@ const App: FC = () => {
                                 )}
                             </div>
                         </div>
-                        <div className="flex-grow w-full h-full relative">
+                        <div className="flex-grow min-h-0 w-full relative">
                             <GraphDisplay
                                 graph={graph}
-                                coloredNodes={new Set(animationState?.history[animationState.currentStep] || selectedResult?.set || [])}
-                                highlightedNodes={new Set(selectedResult?.set || [])}
+                                coloredNodes={coloredNodes}
+                                highlightedNodes={highlightedNodes}
                                 isAnimating={!!animationState?.isPlaying}
                                 inputMode={inputMode}
                                 visualEditorTool={visualEditorTool}
@@ -612,16 +608,8 @@ const App: FC = () => {
                                 onGraphUpdate={handleGraphUpdate}
                                 analysisMode={analysisMode}
                                 gameState={currentGameState}
-                                initialBlue={new Set(
-                                    isManualCompetitiveMode
-                                        ? (selectedCompetitivePair?.setBlue ?? manualBlueSet)
-                                        : (selectedCompetitivePair?.setBlue ?? [])
-                                )}
-                                initialRed={new Set(
-                                    isManualCompetitiveMode
-                                        ? (selectedCompetitivePair?.setRed ?? manualRedSet)
-                                        : (selectedCompetitivePair?.setRed ?? [])
-                                )}
+                                initialBlue={initialBlueNodes}
+                                initialRed={initialRedNodes}
                                 competitiveStarterMode={competitiveStarterMode}
                                 manualSelectionTarget={manualSelectionTarget}
                                 onManualSetNodeToggle={handleManualSetNodeToggle}
@@ -635,26 +623,27 @@ const App: FC = () => {
             </main>
 
             {/* Status bar */}
-            <footer className="bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 px-4 py-2">
-                <div className="max-w-screen-2xl mx-auto flex justify-between items-center text-xs text-slate-600 dark:text-slate-400">
+            <footer className="lab-status shrink-0 px-4 py-1.5">
+                <div className="w-full flex justify-between items-center text-[10px] sm:text-xs">
                     <div className="flex items-center gap-4">
                         <span>
-                            Mode: <span className="font-medium text-st-red-700 dark:text-st-red-400">{analysisModeLabels[analysisMode]}</span>
+                            MODE // <span className="font-bold text-st-red-700 dark:text-amber-400">{analysisModeLabels[analysisMode]}</span>
                         </span>
                         {inputMode === 'visual' && (
-                            <span>Tool: <span className="font-medium">{visualEditorTool}</span></span>
+                            <span>TOOL // <span className="font-bold">{visualEditorTool}</span></span>
                         )}
                         <button 
                             onClick={() => commandPalette.setIsOpen(true)}
-                            className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
+                            className="flex items-center gap-1.5 px-2 py-0.5 border border-[var(--lab-line)] rounded-[2px] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                         >
-                            <span>Commands</span>
-                            <kbd className="text-[10px] font-medium px-1 py-0.5 bg-slate-200 dark:bg-slate-600 rounded">⌘K</kbd>
+                            <span>COMMANDS</span>
+                            <kbd className="text-[9px] font-bold px-1 py-0.5 bg-black/5 dark:bg-white/10 rounded-[1px]">⌘K</kbd>
                         </button>
                     </div>
                     <div>
-                        Vertices: <span className="font-medium">{graph.nodes.length}</span> |
-                        Edges: <span className="font-medium">{graph.edges.length}</span>
+                        VERTICES <span className="font-bold text-[var(--lab-ink)]">{graph.nodes.length}</span>
+                        <span className="mx-2 text-[var(--lab-line)]">•</span>
+                        EDGES <span className="font-bold text-[var(--lab-ink)]">{graph.edges.length}</span>
                     </div>
                 </div>
             </footer>

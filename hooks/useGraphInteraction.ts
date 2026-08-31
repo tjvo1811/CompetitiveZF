@@ -5,34 +5,6 @@ import type { GraphSelections, SimulationNode, ResolvedSimulationLink } from './
 
 export function useGraphInteraction(
     selectionsRef: React.MutableRefObject<GraphSelections>,
-    graph: Graph,
-    inputMode: 'manual' | 'visual',
-    visualEditorTool: 'select' | 'addNode' | 'addEdge' | 'remove',
-    onGraphUpdate: (graph: Graph) => void,
-    lastClickPosition: React.MutableRefObject<{ x: number; y: number } | null>
-) {
-    const [edgeStartNode, setEdgeStartNode] = useState<SimulationNode | null>(null);
-    const tooltipRef = useState(() => {
-        // Create tooltip element if it doesn't exist (it should be passed or created here)
-        // For now, we assume the parent component handles the tooltip rendering, 
-        // but we need a ref to it. 
-        // Actually, the original code used a ref to a div in the parent.
-        // Let's keep the tooltip logic simple for now or pass a ref.
-        // To avoid breaking changes, let's assume the tooltip is managed by the parent 
-        // and we just need to update its style.
-        // But wait, the original code had `tooltipRef` in the component.
-        return null;
-    })[0];
-
-    // We need to accept tooltipRef from the parent to manipulate it.
-    // Let's update the signature in a moment. For now, I'll assume we can select it via ID or class 
-    // if we wanted to decouple, but passing the ref is better.
-    // Let's add tooltipRef to arguments.
-}
-
-// Re-defining with correct signature including tooltipRef
-export function useGraphInteractionWithTooltip(
-    selectionsRef: React.MutableRefObject<GraphSelections>,
     tooltipRef: React.RefObject<HTMLDivElement>,
     graph: Graph,
     inputMode: 'manual' | 'visual',
@@ -86,7 +58,7 @@ export function useGraphInteractionWithTooltip(
                     });
                     break;
                 case 'addEdge':
-                    nodeElements.style('cursor', 'crosshair').on('click', (event, d) => {
+                    nodeElements.style('cursor', 'crosshair').on('click', (_event, d) => {
                         if (!edgeStartNode) {
                             setEdgeStartNode(d);
                         } else {
@@ -105,12 +77,12 @@ export function useGraphInteractionWithTooltip(
                     });
                     break;
                 case 'remove':
-                    nodeElements.style('cursor', 'crosshair').on('click', (event, d) => {
+                    nodeElements.style('cursor', 'crosshair').on('click', (_event, d) => {
                         const newNodes = graph.nodes.filter(n => n.id !== d.id);
                         const newEdges = graph.edges.filter(e => e.source !== d.id && e.target !== d.id);
                         onGraphUpdate({ nodes: newNodes, edges: newEdges });
                     });
-                    linkElements.style('cursor', 'crosshair').on('click', (event, d) => {
+                    linkElements.style('cursor', 'crosshair').on('click', (_event, d) => {
                         const sourceId = typeof d.source === 'string' ? d.source : (d.source as SimulationNode).id;
                         const targetId = typeof d.target === 'string' ? d.target : (d.target as SimulationNode).id;
                         const newEdges = graph.edges.filter(e =>

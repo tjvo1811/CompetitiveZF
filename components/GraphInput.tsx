@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import type { ChangeEvent, FC } from 'react';
 import type { Graph, AnalysisMode } from '../types';
 import { MousePointerIcon, PlusCircleIcon, Share2Icon, Trash2Icon, ChevronDownIcon } from './IconComponents';
+import { formatEdgeList, haveSameGraphStructure, parseEdgeList } from '../services/graphFormat';
 
 interface GraphInputProps {
     onGraphUpdate: (graph: Graph) => void;
@@ -70,69 +71,6 @@ const analysisModeSections: Array<{
     }
 ];
 
-// Supports edges ("a-b") and isolated nodes ("a").
-function parseTextToGraph(input: string): Graph {
-    const tokens = input.split(',').map(token => token.trim()).filter(Boolean);
-    const nodeIds = new Set<string>();
-    const edges: Graph['edges'] = [];
-    const seenEdges = new Set<string>();
-
-    for (const token of tokens) {
-        if (!token.includes('-')) {
-            nodeIds.add(token);
-            continue;
-        }
-
-        const [rawSource, rawTarget] = token.split('-');
-        const source = rawSource?.trim();
-        const target = rawTarget?.trim();
-        if (!source || !target) continue;
-
-        nodeIds.add(source);
-        nodeIds.add(target);
-        const edgeKey = `${source}-${target}`;
-        if (seenEdges.has(edgeKey)) continue;
-
-        seenEdges.add(edgeKey);
-        edges.push({ source, target });
-    }
-
-    return {
-        nodes: Array.from(nodeIds, id => ({ id })),
-        edges,
-    };
-}
-
-// Includes isolated nodes so text remains a round-trippable representation.
-function graphToText(graph: Graph): string {
-    const connectedNodeIds = new Set<string>();
-    for (const edge of graph.edges) {
-        connectedNodeIds.add(edge.source);
-        connectedNodeIds.add(edge.target);
-    }
-
-    const edgeTokens = graph.edges.map(edge => `${edge.source}-${edge.target}`);
-    const isolatedNodeIds = graph.nodes
-        .map(node => node.id)
-        .filter(nodeId => !connectedNodeIds.has(nodeId));
-
-    return [...edgeTokens, ...isolatedNodeIds].join(', ');
-}
-
-function haveSameGraphStructure(first: Graph, second: Graph): boolean {
-    const firstNodeIds = new Set(first.nodes.map(node => node.id));
-    const secondNodeIds = new Set(second.nodes.map(node => node.id));
-    if (firstNodeIds.size !== secondNodeIds.size ||
-        [...firstNodeIds].some(nodeId => !secondNodeIds.has(nodeId))) {
-        return false;
-    }
-
-    const firstEdges = new Set(first.edges.map(edge => `${edge.source}-${edge.target}`));
-    const secondEdges = new Set(second.edges.map(edge => `${edge.source}-${edge.target}`));
-    return firstEdges.size === secondEdges.size &&
-        ![...firstEdges].some(edge => !secondEdges.has(edge));
-}
-
 const GraphInput: FC<GraphInputProps> = ({
     onGraphUpdate,
     onCalculate,
@@ -152,44 +90,34 @@ const GraphInput: FC<GraphInputProps> = ({
     setManualSelectionTarget,
     onClearManualSets
 }) => {
-    const [text, setText] = useState('a-b, b-c, c-d, d-e, e-f, f-g, g-h, h-c');
+    const [text, setText] = useState(() => formatEdgeList(graph));
     const textInputRef = useRef<HTMLTextAreaElement>(null);
+    const graphRef = useRef(graph);
+    const onGraphUpdateRef = useRef(onGraphUpdate);
+    graphRef.current = graph;
+    onGraphUpdateRef.current = onGraphUpdate;
     const debouncedText = useDebounce(text, 300);
-    const isUpdatingFromGraph = useRef(false);
-    const pendingAnalyzedText = useRef<string | null>(null);
     const [expandedSections, setExpandedSections] = useState<Record<'standard' | 'competitive', boolean>>({
         standard: false,
         competitive: true
     });
-    // Sync text when graph changes externally (e.g., from visual editor)
+    // Preserve equivalent user formatting, but replace stale text after a preset
+    // or visual edit changes the graph structure.
     useEffect(() => {
-        // Skip if we're the ones updating the graph from text
-        if (isUpdatingFromGraph.current) {
-            isUpdatingFromGraph.current = false;
-            return;
-        }
-
-        // Keep textarea in sync with external graph updates without
-        // subscribing this effect to local text edits.
-        const graphText = graphToText(graph);
-        setText(prev => (prev === graphText ? prev : graphText));
+        setText(currentText => haveSameGraphStructure(parseEdgeList(currentText), graph)
+            ? currentText
+            : formatEdgeList(graph));
     }, [graph]);
 
     // Auto-update graph when text changes (debounced)
     useEffect(() => {
-        if (inputMode === 'manual' && debouncedText.trim()) {
-            if (pendingAnalyzedText.current !== null) {
-                if (debouncedText !== pendingAnalyzedText.current) return;
-                pendingAnalyzedText.current = null;
-            }
-
-            const newGraph = parseTextToGraph(debouncedText);
-            if (!haveSameGraphStructure(graph, newGraph)) {
-                isUpdatingFromGraph.current = true;
-                onGraphUpdate(newGraph);
+        if (inputMode === 'manual') {
+            const newGraph = parseEdgeList(debouncedText);
+            if (!haveSameGraphStructure(graphRef.current, newGraph)) {
+                onGraphUpdateRef.current(newGraph);
             }
         }
-    }, [debouncedText, inputMode, onGraphUpdate, graph]);
+    }, [debouncedText, inputMode]);
 
     const handleClearGraph = () => {
         if (window.confirm("Are you sure you want to remove the whole graph? This action cannot be undone.")) {
@@ -204,38 +132,34 @@ const GraphInput: FC<GraphInputProps> = ({
     const handleAnalyze = () => {
         if (inputMode === 'manual') {
             const currentText = textInputRef.current?.value ?? text;
-            const newGraph = parseTextToGraph(currentText);
-            if (!haveSameGraphStructure(graph, newGraph)) {
-                isUpdatingFromGraph.current = true;
-                pendingAnalyzedText.current = currentText;
-            }
+            const newGraph = parseEdgeList(currentText);
             onCalculate(newGraph);
         } else {
             onCalculate();
         }
     };
 
-    const activeTabClasses = "bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-st-red-600 dark:text-st-red-400";
-    const inactiveTabClasses = "bg-slate-50 dark:bg-slate-800 border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200";
+    const activeTabClasses = "bg-[var(--lab-panel)] border-[var(--lab-red)] text-st-red-700 dark:border-[var(--lab-amber)] dark:text-amber-400";
+    const inactiveTabClasses = "bg-transparent border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200";
 
     const activeToolClasses = "bg-st-red-600 text-white";
     const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
     const isCompetitiveMode = analysisMode === 'competitive';
-    const manualModeDescription = 'Choose a color, then click nodes to build two nonempty, disjoint starter sets. The result may be complete or incomplete.';
+    const manualModeDescription = 'Choose a color, then click nodes to build disjoint starter sets. Either set may be empty, and the result may be complete or incomplete.';
     const toggleAnalysisSection = (sectionId: 'standard' | 'competitive') => {
         setExpandedSections(prev => ({ ...prev, [sectionId]: !prev[sectionId] }));
     };
 
     return (
-        <div className="space-y-4 min-w-0">
-            <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Define Graph</h2>
+        <div className="space-y-3.5 min-w-0">
+            <h2 className="lab-section-label">01 // Define Graph</h2>
 
             <div>
-                <div className="grid grid-cols-2 gap-1 border border-slate-200 dark:border-slate-700 rounded-md p-0.5 bg-slate-100 dark:bg-slate-800">
-                    <button onClick={() => setInputMode('manual')} className={`px-1 py-1.5 rounded text-xs font-medium transition-colors ${inputMode === 'manual' ? activeTabClasses : inactiveTabClasses}`}>
-                        Manual
+                <div className="grid grid-cols-2 gap-px border border-[var(--lab-line)] bg-black/5 dark:bg-white/5">
+                    <button onClick={() => setInputMode('manual')} className={`lab-mono border px-1 py-1.5 text-[11px] font-bold uppercase tracking-wide transition-colors ${inputMode === 'manual' ? activeTabClasses : inactiveTabClasses}`}>
+                        Edge List
                     </button>
-                    <button onClick={() => setInputMode('visual')} className={`px-1 py-1.5 rounded text-xs font-medium transition-colors ${inputMode === 'visual' ? activeTabClasses : inactiveTabClasses}`}>
+                    <button onClick={() => setInputMode('visual')} className={`lab-mono border px-1 py-1.5 text-[11px] font-bold uppercase tracking-wide transition-colors ${inputMode === 'visual' ? activeTabClasses : inactiveTabClasses}`}>
                         Visual
                     </button>
                 </div>
@@ -243,13 +167,13 @@ const GraphInput: FC<GraphInputProps> = ({
 
             {inputMode === 'manual' && (
                 <div className="space-y-2">
-                    <p className="text-xs text-slate-500 dark:text-slate-400">Enter edges separated by commas (e.g., a-b, b-c).</p>
+                    <p className="lab-mono text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">Enter comma-separated edges, e.g. 1-2, 2-3.</p>
                     <textarea
                         ref={textInputRef}
                         value={text}
                         onChange={handleTextChange}
-                        className="w-full h-20 p-2 text-sm border border-slate-300 dark:border-slate-600 rounded-md focus:ring-2 focus:ring-st-red-500 focus:border-st-red-500 transition bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100"
-                        placeholder="a-b, b-c, c-d, a-d"
+                        className="w-full h-20 p-2 text-sm border transition"
+                        placeholder="1-2, 2-3, 3-4, 1-4"
                     />
                 </div>
             )}
@@ -270,14 +194,14 @@ const GraphInput: FC<GraphInputProps> = ({
             )}
 
             <div className="space-y-2 pt-3 mt-2 border-t border-slate-200 dark:border-slate-700">
-                <h3 className="text-sm font-medium text-slate-700 dark:text-slate-200">Analysis Mode</h3>
+                <h3 className="lab-section-label">02 // Analysis</h3>
                 <div className="space-y-2">
                     {analysisModeSections.map(section => section.collapsible ? (
-                        <div key={section.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/60">
+                        <div key={section.id} className="overflow-hidden border border-[var(--lab-line)] bg-transparent">
                             <button
                                 type="button"
                                 onClick={() => toggleAnalysisSection(section.id)}
-                                className="flex w-full items-center justify-between gap-2 px-2 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
+                                className="flex w-full items-center justify-between gap-2 px-2 py-2 text-left transition-colors hover:bg-black/[0.035] dark:hover:bg-white/[0.035]"
                                 aria-expanded={expandedSections[section.id]}
                             >
                                 <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
@@ -285,13 +209,13 @@ const GraphInput: FC<GraphInputProps> = ({
                             </button>
 
                             {expandedSections[section.id] && (
-                                <div className="space-y-1.5 border-t border-slate-200 p-2 dark:border-slate-700">
+                                <div className="space-y-1.5 border-t border-[var(--lab-line)] p-2">
                                     {section.modes.map(mode => (
                                         <button
                                             key={mode.value}
                                             type="button"
                                             onClick={() => setAnalysisMode(mode.value)}
-                                            className={`w-full rounded-md border p-2 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                                            className={`w-full border p-2 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50/70 dark:bg-st-red-900/20 border-st-red-700 dark:border-[var(--lab-amber)]' : 'bg-transparent border-[var(--lab-line)] hover:bg-black/[0.035] dark:hover:bg-white/[0.035]'}`}
                                         >
                                             <span className={`text-sm font-semibold ${analysisMode === mode.value ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{mode.label}</span>
                                             <p className={`text-xs leading-snug ${analysisMode === mode.value ? 'text-st-red-600 dark:text-st-red-300' : 'text-slate-500 dark:text-slate-400'}`}>{mode.description}</p>
@@ -305,7 +229,7 @@ const GraphInput: FC<GraphInputProps> = ({
                             key={mode.value}
                             type="button"
                             onClick={() => setAnalysisMode(mode.value)}
-                            className={`w-full rounded-md border p-2 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50 dark:bg-st-red-900/30 border-st-red-300 dark:border-st-red-700' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                            className={`w-full border p-2 text-left transition-colors ${analysisMode === mode.value ? 'bg-st-red-50/70 dark:bg-st-red-900/20 border-st-red-700 dark:border-[var(--lab-amber)]' : 'bg-transparent border-[var(--lab-line)] hover:bg-black/[0.035] dark:hover:bg-white/[0.035]'}`}
                         >
                             <span className={`text-sm font-semibold ${analysisMode === mode.value ? 'text-st-red-700 dark:text-st-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{mode.label}</span>
                         </button>
@@ -314,14 +238,14 @@ const GraphInput: FC<GraphInputProps> = ({
             </div>
 
             {isCompetitiveMode && (
-                <div className="space-y-2 rounded-md border border-slate-200 dark:border-slate-700 p-2 bg-slate-50 dark:bg-slate-800/60">
+                <div className="space-y-2 border-t border-[var(--lab-line)] pt-3">
                     <div className="space-y-2">
-                        <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Starter Selection</p>
+                        <p className="lab-section-label">03 // Starters</p>
                         <div className="grid grid-cols-2 gap-2">
                             <button
                                 onClick={() => setCompetitiveStarterMode('automatic')}
                                 type="button"
-                                className={`rounded-md px-2 py-1.5 text-xs font-medium border transition-colors ${competitiveStarterMode === 'automatic'
+                                className={`lab-mono px-2 py-1.5 text-[11px] font-bold uppercase tracking-wide border transition-colors ${competitiveStarterMode === 'automatic'
                                     ? 'bg-st-red-100 dark:bg-st-red-900/40 border-st-red-300 dark:border-st-red-700 text-st-red-800 dark:text-st-red-200'
                                     : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
                                     }`}
@@ -331,7 +255,7 @@ const GraphInput: FC<GraphInputProps> = ({
                             <button
                                 onClick={() => setCompetitiveStarterMode('manual')}
                                 type="button"
-                                className={`rounded-md px-2 py-1.5 text-xs font-medium border transition-colors ${competitiveStarterMode === 'manual'
+                                className={`lab-mono px-2 py-1.5 text-[11px] font-bold uppercase tracking-wide border transition-colors ${competitiveStarterMode === 'manual'
                                     ? 'bg-st-red-100 dark:bg-st-red-900/40 border-st-red-300 dark:border-st-red-700 text-st-red-800 dark:text-st-red-200'
                                     : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200'
                                     }`}
@@ -385,7 +309,7 @@ const GraphInput: FC<GraphInputProps> = ({
             <button
                 onClick={handleAnalyze}
                 disabled={isCalculating || (inputMode === 'manual' && text.trim() === '') || (inputMode !== 'manual' && graph.nodes.length === 0)}
-                className="mt-3 w-full bg-st-red-700 text-white text-sm font-semibold py-2 px-3 rounded-md hover:bg-st-red-800 disabled:bg-slate-400 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+                className="lab-run-button mt-3 w-full text-white text-sm font-bold py-2.5 px-3 disabled:bg-slate-400 disabled:cursor-not-allowed flex items-center justify-center transition-all"
             >
                 {isCalculating ? (
                     <>
@@ -396,7 +320,7 @@ const GraphInput: FC<GraphInputProps> = ({
                         Calculating...
                     </>
                 ) : (
-                    "Analyze Graph"
+                    "Run Analysis ↵"
                 )}
             </button>
         </div>

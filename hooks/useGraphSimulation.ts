@@ -144,7 +144,7 @@ export function useGraphSimulation(
         const totalNewNodes = graph.nodes.filter(n => !oldNodes.has(n.id) && !lastClickPosition.current).length;
         const spreadRadius = Math.max(100, totalNewNodes * 25); // Radius based on node count
         
-        const nodes: SimulationNode[] = graph.nodes.map((node, index) => {
+        const nodes: SimulationNode[] = graph.nodes.map((node) => {
             const oldNode = oldNodes.get(node.id);
             if (oldNode) {
                 return Object.assign({}, oldNode, node);

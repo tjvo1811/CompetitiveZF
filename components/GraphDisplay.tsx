@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import * as d3 from 'd3';
 import type { Graph, AnalysisMode, GameState, NodeColor } from '../types';
 import { MaximizeIcon, MinimizeIcon, PlusIcon, MinusIcon, CameraIcon, ChevronLeftIcon, ChevronRightIcon } from './IconComponents';
 import { exportCurrentGraph } from '../utils/exportGraph';
 import { useGraphSimulation, SimulationNode } from '../hooks/useGraphSimulation';
-import { useGraphInteractionWithTooltip } from '../hooks/useGraphInteraction';
+import { useGraphInteraction } from '../hooks/useGraphInteraction';
 import FloatingToolbar from './FloatingToolbar';
 import ContextMenu, { getNodeContextActions, getEdgeContextActions, ContextMenuAction } from './ContextMenu';
 
@@ -73,7 +72,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     const { selectionsRef, lastClickPosition } = useGraphSimulation(svgRef, graph);
 
     // 2. Initialize Interaction
-    const { edgeStartNode } = useGraphInteractionWithTooltip(
+    const { edgeStartNode } = useGraphInteraction(
         selectionsRef,
         tooltipRef,
         graph,
@@ -91,16 +90,16 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         const fillFunction = (d: SimulationNode) => {
             if (isCompetitiveLikeMode && gameState) {
                 const color = gameState.get(d.id);
-                if (color === 'blue') return '#2563eb'; // blue-600
-                if (color === 'red') return '#dc2626'; // red-600
-                if (color === 'purple') return '#9333ea'; // purple-600
-                return '#e5e7eb'; // uncolored: gray-200
+                if (color === 'blue') return '#2f5da8';
+                if (color === 'red') return '#c4473d';
+                if (color === 'purple') return '#7651a8';
+                return '#e7e0d2';
             }
 
             if (isManualCompetitiveMode) {
-                if (initialBlue.has(d.id)) return '#2563eb';
-                if (initialRed.has(d.id)) return '#dc2626';
-                return '#e5e7eb';
+                if (initialBlue.has(d.id)) return '#2f5da8';
+                if (initialRed.has(d.id)) return '#c4473d';
+                return '#e7e0d2';
             }
 
             // Standard mode coloring
@@ -173,13 +172,13 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         onGraphUpdate({ nodes: newNodes, edges: newEdges });
     }, [graph, onGraphUpdate]);
 
-    const handleStartEdgeFromNode = useCallback((nodeId: string) => {
+    const handleStartEdgeFromNode = useCallback(() => {
         // Switch to addEdge tool and set the starting node
         setVisualEditorTool('addEdge');
         // The edgeStartNode will be set by clicking the node again
     }, [setVisualEditorTool]);
 
-    const handleSelectNode = useCallback((nodeId: string) => {
+    const handleSelectNode = useCallback(() => {
         setVisualEditorTool('select');
     }, [setVisualEditorTool]);
 
@@ -266,16 +265,16 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     }, [inputMode, selectionsRef, handleDeleteNode, handleStartEdgeFromNode, handleSelectNode, handleDeleteEdge]);
 
     return (
-        <div className={isExpanded ? "fixed inset-0 bg-slate-50 dark:bg-slate-900 z-50" : "w-full h-full absolute inset-0 bg-slate-50 dark:bg-slate-900 overflow-hidden"}>
+        <div className={isExpanded ? "lab-canvas-surface fixed inset-0 z-50" : "lab-canvas-surface w-full h-full absolute inset-0 overflow-hidden"}>
             <svg ref={svgRef} className="graph-canvas"></svg>
             <div
                 ref={tooltipRef}
-                className="absolute opacity-0 pointer-events-none bg-slate-900 text-white text-xs rounded-md px-2 py-1 shadow-lg transition-opacity duration-200 z-20"
+                className="lab-mono absolute opacity-0 pointer-events-none bg-[#211f1b] text-[#fffaf0] text-[11px] rounded-[2px] px-2 py-1 border border-[#c68d2c] transition-opacity duration-200 z-20"
             ></div>
             <div className="absolute top-2 right-2 flex flex-col space-y-2">
                 <button
                     onClick={() => setIsExpanded(!isExpanded)}
-                    className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
+                    className="lab-icon-button"
                     aria-label={isExpanded ? 'Collapse View' : 'Expand View'}
                 >
                     {isExpanded ? <MinimizeIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" /> : <MaximizeIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />}
@@ -290,7 +289,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                         aria-hidden={!isExportMenuOpen}
                     >
                         <label
-                            className="flex items-center gap-1.5 px-2 py-1.5 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md cursor-pointer select-none"
+                            className="lab-icon-button gap-1.5 cursor-pointer select-none"
                             title="Transparent background for exports"
                         >
                             <input
@@ -307,7 +306,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                         <button
                             onClick={handleDownloadGraph}
                             disabled={!isExportMenuOpen || isExporting || graph.nodes.length === 0}
-                            className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition disabled:opacity-40"
+                            className="lab-icon-button disabled:opacity-40"
                             aria-label="Download Graph as PNG"
                             title="Download graph as PNG"
                         >
@@ -316,7 +315,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                     </div>
                     <button
                         onClick={() => setIsExportMenuOpen(prev => !prev)}
-                        className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
+                        className="lab-icon-button"
                         aria-label={isExportMenuOpen ? 'Hide photo export options' : 'Show photo export options'}
                         title={isExportMenuOpen ? 'Hide photo export options' : 'Show photo export options'}
                         aria-expanded={isExportMenuOpen}
@@ -331,14 +330,14 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                 <div className="flex flex-col space-y-2">
                     <button
                         onClick={handleZoomIn}
-                        className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
+                        className="lab-icon-button"
                         aria-label="Zoom In"
                     >
                         <PlusIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />
                     </button>
                     <button
                         onClick={handleZoomOut}
-                        className="p-2 bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-md shadow-md hover:bg-white dark:hover:bg-slate-600 transition"
+                        className="lab-icon-button"
                         aria-label="Zoom Out"
                     >
                         <MinusIcon className="h-5 w-5 text-slate-700 dark:text-slate-200" />

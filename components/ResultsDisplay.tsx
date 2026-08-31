@@ -121,7 +121,6 @@ const ResultsDisplay: FC<ResultsDisplayProps> = (props) => {
 
 const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
     competitiveResults,
-    analysisMode,
     selectedCompetitivePairIndex,
     onSelectCompetitivePair,
     onResetCompetition,
@@ -368,7 +367,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                                         exit={{ opacity: 0, height: 0 }}
                                         className="text-xs leading-snug text-slate-700 dark:text-slate-300"
                                     >
-                                        <>In each round, a red or blue vertex may force its sole neighbor not already of the forcer&apos;s color. The target may be uncolored, opponent-colored, or purple, so a legal force can recolor it. Legal forces are counted simultaneously: the greater count wins, and a positive tie makes the target purple. Purple cannot force. The game stops as soon as every vertex is colored; otherwise, rounds stop when the coloring stabilizes or repeats.</>
+                                        <>In each round, a red or blue vertex may force its unique neighbor outside its own color or, with purple assistance, its unique neighbor outside the union of its own color and purple. Reciprocal forces cancel. Each side records only whether it has an uncancelled force to a target. If both do, the target&apos;s red and blue neighbor counts at the start of the round decide its color; a tie makes it purple. Purple assists but never forces. Updates are simultaneous, and the game stops on full coloring, stability, or a repeated coloring.</>
                                     </motion.p>
                                 ) : (
                                     <motion.p

@@ -1,26 +1,24 @@
 import type { Graph, CalculationResult, ResultDetail, AnalysisMode, CompetitiveCalculationResult, CompetitiveResultDetail, GameState, NodeColor } from '../types';
 
-function getNeighbors(graph: Graph, nodeId: string): Set<string> {
-    const neighbors = new Set<string>();
-    for (const edge of graph.edges) {
-        if (edge.source === nodeId) {
-            neighbors.add(edge.target);
-        } else if (edge.target === nodeId) {
-            neighbors.add(edge.source);
-        }
-    }
-    return neighbors;
-}
-
 function createNeighborsCache(graph: Graph): Map<string, Set<string>> {
     const neighborsCache = new Map<string, Set<string>>();
-    graph.nodes.forEach(node => {
-        neighborsCache.set(node.id, getNeighbors(graph, node.id));
-    });
+    for (const node of graph.nodes) {
+        neighborsCache.set(node.id, new Set());
+    }
+    for (const { source, target } of graph.edges) {
+        const sourceNeighbors = neighborsCache.get(source);
+        const targetNeighbors = neighborsCache.get(target);
+        sourceNeighbors?.add(target);
+        targetNeighbors?.add(source);
+    }
     return neighborsCache;
 }
 
-function getPropagationHistory(graph: Graph, initialSet: Set<string>): { coloredAll: boolean; history: string[][] } {
+function getPropagationHistory(
+    graph: Graph,
+    initialSet: Set<string>,
+    neighborsCache: Map<string, Set<string>>
+): { coloredAll: boolean; history: string[][] } {
     if (graph.nodes.length === 0) {
         return { coloredAll: true, history: [[...initialSet]] };
     }
@@ -32,13 +30,19 @@ function getPropagationHistory(graph: Graph, initialSet: Set<string>): { colored
     }
 
     for (let step = 0; step < graph.nodes.length; step++) {
-        let newlyForced = new Set<string>();
+        const newlyForced = new Set<string>();
         for (const blackNode of blackNodes) {
-            const neighbors = getNeighbors(graph, blackNode);
-            const whiteNeighbors = [...neighbors].filter(n => !blackNodes.has(n));
+            let onlyWhiteNeighbor: string | undefined;
+            let whiteNeighborCount = 0;
+            for (const neighbor of neighborsCache.get(blackNode) ?? []) {
+                if (blackNodes.has(neighbor)) continue;
+                onlyWhiteNeighbor = neighbor;
+                whiteNeighborCount++;
+                if (whiteNeighborCount > 1) break;
+            }
 
-            if (whiteNeighbors.length === 1) {
-                newlyForced.add(whiteNeighbors[0]);
+            if (whiteNeighborCount === 1 && onlyWhiteNeighbor !== undefined) {
+                newlyForced.add(onlyWhiteNeighbor);
             }
         }
 
@@ -46,7 +50,8 @@ function getPropagationHistory(graph: Graph, initialSet: Set<string>): { colored
             return { coloredAll: blackNodes.size === graph.nodes.length, history };
         }
 
-        blackNodes = new Set([...blackNodes, ...newlyForced]);
+        blackNodes = new Set(blackNodes);
+        for (const nodeId of newlyForced) blackNodes.add(nodeId);
         history.push([...blackNodes]);
 
         if (blackNodes.size === graph.nodes.length) {
@@ -58,20 +63,23 @@ function getPropagationHistory(graph: Graph, initialSet: Set<string>): { colored
 }
 
 function* getCombinations<T,>(arr: T[], k: number): Generator<T[]> {
-    if (k === 0) {
-        yield [];
-        return;
-    }
-    if (k > arr.length) {
-        return;
-    }
-    for (let i = 0; i <= arr.length - k; i++) {
-        const first = arr[i];
-        const rest = arr.slice(i + 1);
-        for (const combination of getCombinations(rest, k - 1)) {
-            yield [first, ...combination];
+    if (k < 0 || k > arr.length) return;
+
+    const combination = new Array<T>(k);
+    function* generate(depth: number, startIndex: number): Generator<T[]> {
+        if (depth === k) {
+            yield combination.slice();
+            return;
+        }
+
+        const remaining = k - depth;
+        for (let index = startIndex; index <= arr.length - remaining; index++) {
+            combination[depth] = arr[index];
+            yield* generate(depth + 1, index + 1);
         }
     }
+
+    yield* generate(0, 0);
 }
 
 /**
@@ -80,11 +88,12 @@ function* getCombinations<T,>(arr: T[], k: number): Generator<T[]> {
  */
 function findFastPropagationSets(graph: Graph, upperBound: number): ResultDetail[] {
     const nodeIds = graph.nodes.map(n => n.id);
+    const neighborsCache = createNeighborsCache(graph);
     const resultsByTime = new Map<number, ResultDetail[]>();
 
     for (let k = 1; k <= nodeIds.length; k++) {
         for (const combo of getCombinations(nodeIds, k)) {
-            const { coloredAll, history } = getPropagationHistory(graph, new Set(combo));
+            const { coloredAll, history } = getPropagationHistory(graph, new Set(combo), neighborsCache);
 
             if (coloredAll) {
                 const propagationTime = history.length - 1;
@@ -136,13 +145,18 @@ function findMinimumSetDetails(graph: Graph): ResultDetail[] {
     const nodeIds = graph.nodes.map(n => n.id);
     if (nodeIds.length === 0) return [];
 
-    let minimumZeroForcingSets: string[][] = [];
+    const neighborsCache = createNeighborsCache(graph);
+    const minimumZeroForcingSets: ResultDetail[] = [];
 
     for (let k = 1; k <= nodeIds.length; k++) {
         for (const combo of getCombinations(nodeIds, k)) {
-            const { coloredAll } = getPropagationHistory(graph, new Set(combo));
+            const { coloredAll, history } = getPropagationHistory(graph, new Set(combo), neighborsCache);
             if (coloredAll) {
-                minimumZeroForcingSets.push(combo);
+                minimumZeroForcingSets.push({
+                    set: combo,
+                    propagationTime: history.length - 1,
+                    history,
+                });
             }
         }
         if (minimumZeroForcingSets.length > 0) {
@@ -152,22 +166,14 @@ function findMinimumSetDetails(graph: Graph): ResultDetail[] {
 
     if (minimumZeroForcingSets.length === 0 && nodeIds.length > 0) {
         // This handles disconnected graphs where only the full set works.
-        const allNodesSet = nodeIds;
-        const { history } = getPropagationHistory(graph, new Set(allNodesSet));
-        return [{ set: allNodesSet, propagationTime: history.length - 1, history: history }];
+        const { history } = getPropagationHistory(graph, new Set(nodeIds), neighborsCache);
+        return [{ set: nodeIds, propagationTime: history.length - 1, history }];
     }
 
-    return minimumZeroForcingSets.map(set => {
-        const { history } = getPropagationHistory(graph, new Set(set));
-        return {
-            set,
-            propagationTime: history.length - 1,
-            history,
-        };
-    });
+    return minimumZeroForcingSets;
 }
 
-type CompetitiveForceCount = { blue: number; red: number };
+type CompetitiveForceIndicators = { blue: boolean; red: boolean };
 type CompetitiveForce = {
     forcer: string;
     target: string;
@@ -175,29 +181,58 @@ type CompetitiveForce = {
 };
 
 /**
- * Counts every legal force from the coloring at the start of a round.
- * A red or blue vertex can force exactly when it has one neighbor that is not
- * already the forcer's own color. That target may be uncolored, opponent-colored,
- * or purple. Purple vertices never force. Reciprocal forces across the same edge
- * cancel before the remaining forces are counted by target.
+ * Returns the unique target of an ordinary or purple-assisted legal force.
+ * Under the ordinary rule, a forcer needs exactly one neighbor outside its own
+ * color. Under the assisted rule, purple neighbors are treated as helpers, so
+ * the forcer needs exactly one neighbor outside the union of its own color and
+ * purple. A forcer can have at most one target across the two rules.
  */
-function collectCompetitiveForceCounts(
+function getCompetitiveForceTarget(
+    forcer: string,
+    color: 'blue' | 'red',
     currentGameState: GameState,
     neighborsCache: Map<string, Set<string>>
-): Map<string, CompetitiveForceCount> {
+): string | undefined {
+    let ordinaryTarget: string | undefined;
+    let ordinaryTargetCount = 0;
+    let assistedTarget: string | undefined;
+    let assistedTargetCount = 0;
+
+    for (const neighborId of neighborsCache.get(forcer) ?? []) {
+        const neighborColor = currentGameState.get(neighborId);
+        if (neighborColor !== color) {
+            ordinaryTarget = neighborId;
+            ordinaryTargetCount++;
+        }
+        if (neighborColor !== color && neighborColor !== 'purple') {
+            assistedTarget = neighborId;
+            assistedTargetCount++;
+        }
+    }
+
+    if (ordinaryTargetCount === 1) return ordinaryTarget;
+    return assistedTargetCount === 1 ? assistedTarget : undefined;
+}
+
+/**
+ * Determines the red and blue force indicators from the coloring at the start
+ * of a round. Reciprocal legal forces cancel before the indicators are recorded.
+ * Multiple uncancelled forces of one color still produce a single indicator.
+ */
+function collectCompetitiveForceIndicators(
+    currentGameState: GameState,
+    neighborsCache: Map<string, Set<string>>
+): Map<string, CompetitiveForceIndicators> {
     const forces: CompetitiveForce[] = [];
     const targetByForcer = new Map<string, string>();
-    const forceCounts = new Map<string, CompetitiveForceCount>();
+    const forceIndicators = new Map<string, CompetitiveForceIndicators>();
 
     for (const [forcer, color] of currentGameState.entries()) {
         if (color !== 'blue' && color !== 'red') continue;
 
-        const nonMatchingNeighbors = [...(neighborsCache.get(forcer) ?? [])]
-            .filter(neighborId => currentGameState.get(neighborId) !== color);
+        const target = getCompetitiveForceTarget(forcer, color, currentGameState, neighborsCache);
+        if (target === undefined) continue;
 
-        if (nonMatchingNeighbors.length !== 1) continue;
-
-        const target = nonMatchingNeighbors[0];
         forces.push({ forcer, target, color });
         targetByForcer.set(forcer, target);
     }
@@ -205,12 +240,12 @@ function collectCompetitiveForceCounts(
     for (const { forcer, target, color } of forces) {
         if (targetByForcer.get(target) === forcer) continue;
 
-        const counts = forceCounts.get(target) ?? { blue: 0, red: 0 };
-        counts[color] += 1;
-        forceCounts.set(target, counts);
+        const indicators = forceIndicators.get(target) ?? { blue: false, red: false };
+        indicators[color] = true;
+        forceIndicators.set(target, indicators);
     }
 
-    return forceCounts;
+    return forceIndicators;
 }
 
 /**
@@ -238,30 +273,55 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
     const stateKey = (state: GameState) => orderedNodeIds
         .map(nodeId => state.get(nodeId) ?? 'white')
         .join('|');
-    const seenStates = new Set([stateKey(initialState)]);
+    let currentStateKey = stateKey(initialState);
+    const seenStates = new Set([currentStateKey]);
 
     while (true) {
-        const forceCounts = collectCompetitiveForceCounts(currentGameState, neighborsCache);
+        const forceIndicators = collectCompetitiveForceIndicators(currentGameState, neighborsCache);
 
-        if (forceCounts.size === 0) {
+        if (forceIndicators.size === 0) {
             break;
         }
 
         const nextGameState = new Map(currentGameState);
-        const targets = [...forceCounts.keys()].sort((a, b) => a.localeCompare(b));
+        const targets = [...forceIndicators.keys()].sort((a, b) => a.localeCompare(b));
 
         for (const target of targets) {
-            const { blue, red } = forceCounts.get(target)!;
-            const resolvedColor: NodeColor = red > blue ? 'red' : blue > red ? 'blue' : 'purple';
+            const { blue, red } = forceIndicators.get(target)!;
+            let resolvedColor: NodeColor;
+
+            if (red && !blue) {
+                resolvedColor = 'red';
+            } else if (blue && !red) {
+                resolvedColor = 'blue';
+            } else {
+                const targetNeighbors = neighborsCache.get(target);
+                let redNeighbors = 0;
+                let blueNeighbors = 0;
+
+                for (const neighbor of targetNeighbors ?? []) {
+                    const neighborColor = currentGameState.get(neighbor);
+                    if (neighborColor === 'red') redNeighbors += 1;
+                    if (neighborColor === 'blue') blueNeighbors += 1;
+                }
+
+                resolvedColor = redNeighbors > blueNeighbors
+                    ? 'red'
+                    : blueNeighbors > redNeighbors
+                        ? 'blue'
+                        : 'purple';
+            }
+
             nextGameState.set(target, resolvedColor);
         }
 
         const nextStateKey = stateKey(nextGameState);
-        if (nextStateKey === stateKey(currentGameState)) {
+        if (nextStateKey === currentStateKey) {
             break;
         }
 
         currentGameState = nextGameState;
+        currentStateKey = nextStateKey;
         history.push(new Map(currentGameState));
 
         if (graph.nodes.every(node => currentGameState.has(node.id))) {
@@ -317,12 +377,8 @@ export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculat
             for (let j = i + 1; j < sets.length; j++) {
                 const setA_nodes = sets[i];
                 const setB_nodes = sets[j];
-                const setA = new Set(setA_nodes);
                 const setB = new Set(setB_nodes);
-
-                const intersection = new Set([...setA].filter(x => setB.has(x)));
-
-                if (intersection.size === 0) {
+                if (!setA_nodes.some(nodeId => setB.has(nodeId))) {
                     const sortedA = [...setA_nodes].sort();
                     const sortedB = [...setB_nodes].sort();
                     pairs.push(createCompetitiveResultDetail(graph, sortedA, sortedB, runCompetitiveSimulation));
@@ -346,10 +402,6 @@ function normalizeManualCompetitiveSets(graph: Graph, setBlue: string[], setRed:
         throw new Error("Cannot run manual competitive analysis on an empty graph.");
     }
 
-    if (setBlue.length === 0 || setRed.length === 0) {
-        throw new Error("Choose at least one node for both Blue and Red sets.");
-    }
-
     const normalizedBlue = [...new Set(setBlue)].sort();
     const normalizedRed = [...new Set(setRed)].sort();
 
@@ -359,7 +411,8 @@ function normalizeManualCompetitiveSets(graph: Graph, setBlue: string[], setRed:
         throw new Error("Manual sets contain node IDs that are not present in the current graph.");
     }
 
-    const intersection = normalizedBlue.filter(nodeId => normalizedRed.includes(nodeId));
+    const redNodes = new Set(normalizedRed);
+    const intersection = normalizedBlue.filter(nodeId => redNodes.has(nodeId));
     if (intersection.length > 0) {
         throw new Error(`Blue and Red must be disjoint. Overlap found: ${intersection.join(', ')}.`);
     }

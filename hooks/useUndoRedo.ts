@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import type { Graph } from '../types';
 
 interface UseUndoRedoReturn {
@@ -16,61 +16,53 @@ export const useUndoRedo = (
     initialState: Graph,
     maxHistory: number = 50
 ): UseUndoRedoReturn => {
-    const [history, setHistory] = useState<Graph[]>([initialState]);
-    const [currentIndex, setCurrentIndex] = useState(0);
-    const isUndoRedoAction = useRef(false);
+    const [timeline, setTimeline] = useState({
+        history: [initialState],
+        currentIndex: 0,
+    });
 
     const setState = useCallback((newState: Graph) => {
-        if (isUndoRedoAction.current) {
-            isUndoRedoAction.current = false;
-            return;
-        }
-
-        setHistory((prev) => {
-            // Remove any future states if we're not at the end
-            const newHistory = prev.slice(0, currentIndex + 1);
-
-            // Add new state
+        setTimeline(prev => {
+            const newHistory = prev.history.slice(0, prev.currentIndex + 1);
             newHistory.push(newState);
-
-            // Limit history size
             if (newHistory.length > maxHistory) {
-                return newHistory.slice(newHistory.length - maxHistory);
+                const trimmedHistory = newHistory.slice(-maxHistory);
+                return {
+                    history: trimmedHistory,
+                    currentIndex: trimmedHistory.length - 1,
+                };
             }
-
-            return newHistory;
+            return {
+                history: newHistory,
+                currentIndex: newHistory.length - 1,
+            };
         });
-
-        setCurrentIndex((prev) => {
-            const newIndex = prev + 1;
-            return newIndex >= maxHistory ? maxHistory - 1 : newIndex;
-        });
-    }, [currentIndex, maxHistory]);
+    }, [maxHistory]);
 
     const undo = useCallback(() => {
-        if (currentIndex > 0) {
-            isUndoRedoAction.current = true;
-            setCurrentIndex((prev) => prev - 1);
-        }
-    }, [currentIndex]);
+        setTimeline(prev => prev.currentIndex === 0
+            ? prev
+            : { ...prev, currentIndex: prev.currentIndex - 1 });
+    }, []);
 
     const redo = useCallback(() => {
-        if (currentIndex < history.length - 1) {
-            isUndoRedoAction.current = true;
-            setCurrentIndex((prev) => prev + 1);
-        }
-    }, [currentIndex, history.length]);
+        setTimeline(prev => prev.currentIndex >= prev.history.length - 1
+            ? prev
+            : { ...prev, currentIndex: prev.currentIndex + 1 });
+    }, []);
 
     const reset = useCallback((newInitialState: Graph) => {
-        setHistory([newInitialState]);
-        setCurrentIndex(0);
+        setTimeline({ history: [newInitialState], currentIndex: 0 });
     }, []);
 
     const clearHistory = useCallback(() => {
-        const currentState = history[currentIndex];
-        setHistory([currentState]);
-        setCurrentIndex(0);
-    }, [history, currentIndex]);
+        setTimeline(prev => ({
+            history: [prev.history[prev.currentIndex]],
+            currentIndex: 0,
+        }));
+    }, []);
+
+    const { history, currentIndex } = timeline;
 
     return {
         state: history[currentIndex],

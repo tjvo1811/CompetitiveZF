@@ -30,27 +30,27 @@ At the start, the vertices are partitioned into disjoint **blue**, **red**, and 
 
 ### One simultaneous round
 
-1. Using the coloring at the start of the round, inspect every red and blue vertex.
-2. For a red vertex, count every neighbor that is **not red**; for a blue vertex, count every neighbor that is **not blue**. This includes uncolored, opponent-colored, and purple neighbors.
-3. The vertex has a legal force when there is exactly one such neighbor. The target may be uncolored, opponent-colored, or purple. Equivalently, every other neighbor must already have the forcer's own color.
-4. If two opponent-colored vertices force each other across the same edge, those reciprocal forces cancel; neither force contributes to recoloring the other vertex.
-5. Count the remaining legal red and blue forces received by each target.
-6. Apply all results together:
-   - more red forces: the target becomes red;
-   - more blue forces: the target becomes blue;
-   - an equal positive number of red and blue forces: the target becomes purple;
-   - no forces: the target retains its current color, including uncolored.
+1. Use only the coloring at the start of the round to determine every legal force.
+2. A red vertex `u` may force the unique vertex `w` in either `N(u) \ R` (ordinary force) or `N(u) \ (R ∪ P)` (purple-assisted force). A blue vertex uses the analogous sets `N(u) \ B` and `N(u) \ (B ∪ P)`.
+3. If `u → w` and `w → u` are both legal, those reciprocal forces cancel. Determine every cancellation from the same start-of-round coloring.
+4. For each target `w`, record only whether at least one uncancelled red force reaches it and whether at least one uncancelled blue force reaches it. These are existence indicators, not incoming-force totals.
+5. Resolve the target from those two indicators:
+   - red only: the target becomes red;
+   - blue only: the target becomes blue;
+   - both colors: compare the number of red and blue neighbors of the target at the start of the round. The larger neighbor count wins, and equal counts make the target purple;
+   - neither color: the target retains its current color, including uncolored.
+6. Apply every resulting color change simultaneously.
 
 Newly colored or recolored vertices cannot force until the next round. A legal force may recolor an opponent-colored or purple target. The process stops as soon as every vertex is colored. If white vertices remain, it stops when no legal force changes the coloring or when a coloring repeats.
 
 ### Purple vertices
 
-A purple vertex is neither red nor blue, so it counts as a nonmatching neighbor for a forcer of either color. If it is the forcer's sole nonmatching neighbor, it may be targeted and recolored. Purple never performs a force and contributes no red or blue vote to a target.
+Under the ordinary rule, a purple vertex is outside both the red and blue sets, so it may be the unique target and may be recolored. Under the purple-assisted rule, purple neighbors join the forcer's own color when checking uniqueness; they can therefore help a red or blue vertex force the one remaining non-own, non-purple neighbor. Purple vertices never perform forces and do not count as red or blue neighbors when a contested target is resolved.
 
 ### End states
 
 - **Complete:** every vertex is red, blue, or purple.
-- **Incomplete:** uncolored vertices remain, but no legal force is available.
+- **Incomplete:** uncolored vertices remain when the coloring stabilizes or repeats.
 
 ### Automatic starter selection
 
@@ -64,7 +64,7 @@ Manual starter selection enforces only the initial conditions of the competitive
 
 | Mode | Requirements |
 |------|----------------|
-| **Manual disjoint** | Blue and red are **nonempty**, **disjoint**, and use only vertices in the graph. The selected pair is run exactly as assigned. |
+| **Manual disjoint** | Blue and red are **disjoint** and use only vertices in the graph. Either set may be empty. The selected pair is run exactly as assigned. |
 
 ---
 
@@ -73,7 +73,7 @@ Manual starter selection enforces only the initial conditions of the competitive
 | Topic | Location |
 |-------|----------|
 | Standard propagation history | `getPropagationHistory` in `services/graphService.ts` |
-| Simultaneous competitive rounds | `runCompetitiveSimulation`, `collectCompetitiveForceCounts` |
+| Simultaneous competitive rounds | `runCompetitiveSimulation`, `collectCompetitiveForceIndicators` |
 | Manual validation | `analyzeManualCompetitivePropagation` |
 
 ---
