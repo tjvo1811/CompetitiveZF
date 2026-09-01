@@ -29,7 +29,11 @@ self.onmessage = (e: MessageEvent<WorkerMessage>) => {
             }
             self.postMessage({ type: 'SUCCESS_ZERO_FORCING', results, id });
         }
-    } catch (error: any) {
-        self.postMessage({ type: 'ERROR', error: error.message || "An unexpected error occurred during calculation.", id });
+    } catch (error: unknown) {
+        self.postMessage({
+            type: 'ERROR',
+            error: error instanceof Error ? error.message : "An unexpected error occurred during calculation.",
+            id,
+        });
     }
 };

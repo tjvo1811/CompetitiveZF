@@ -123,6 +123,8 @@ const App: FC = () => {
     }, []);
 
     const workerRef = useRef<Worker | null>(null);
+    const calculationIdRef = useRef(0);
+    const calculationInFlightRef = useRef(false);
 
 
 
@@ -133,22 +135,19 @@ const App: FC = () => {
                 key: ' ',
                 description: 'Run analysis',
                 action: handleCalculate,
-                enabled: calculationState === 'idle',
+                enabled: calculationState !== 'calculating',
             },
             {
                 key: 'r',
                 description: 'Reset graph',
-                action: () => {
-                    setGraph(DEFAULT_GRAPH);
-                    resetAllResults();
-                },
+                action: () => handleResetGraph(),
             },
             {
                 key: 'z',
                 ctrl: true,
                 shift: false,
                 description: 'Undo',
-                action: undo,
+                action: () => handleUndo(),
                 enabled: canUndo,
             },
             {
@@ -156,7 +155,7 @@ const App: FC = () => {
                 ctrl: true,
                 shift: true,
                 description: 'Redo',
-                action: redo,
+                action: () => handleRedo(),
                 enabled: canRedo,
             },
             {
@@ -180,86 +179,142 @@ const App: FC = () => {
         setError(null);
     }, []);
 
-    const calculationIdRef = useRef(0);
+    const failCalculation = useCallback((message: string) => {
+        calculationInFlightRef.current = false;
+        setError(message);
+        setCalculationState('error');
+    }, []);
 
-    // Worker setup
-    useEffect(() => {
-        workerRef.current = new Worker(new URL('./services/worker.ts', import.meta.url), { type: 'module' });
+    const createCalculationWorker = useCallback(() => {
+        const worker = new Worker(new URL('./services/worker.ts', import.meta.url), { type: 'module' });
 
-        workerRef.current.onmessage = (e) => {
-            const { type, results, error, id } = e.data;
+        worker.onmessage = (event) => {
+            if (workerRef.current !== worker) return;
 
-            // Ignore results from old calculations
+            const { type, results: workerResults, error: workerError, id } = event.data;
             if (id !== calculationIdRef.current) return;
 
+            calculationInFlightRef.current = false;
             if (type === 'SUCCESS_COMPETITIVE') {
-                setCompetitiveResults(results);
+                setCompetitiveResults(workerResults);
                 setSelectedCompetitivePairIndex(0);
                 setCalculationState('success');
                 setSidebarTab('results');
             } else if (type === 'SUCCESS_ZERO_FORCING') {
-                setResults(results);
+                setResults(workerResults);
                 setSelectedSetIndex(0);
                 setCalculationState('success');
                 setSidebarTab('results');
             } else if (type === 'ERROR') {
-                setError(error);
-                setCalculationState('error');
+                failCalculation(workerError);
             }
         };
 
+        const handleWorkerFailure = () => {
+            if (workerRef.current !== worker) return;
+            worker.terminate();
+            workerRef.current = null;
+            failCalculation('The analysis worker stopped unexpectedly. Please try again.');
+        };
+        worker.onerror = handleWorkerFailure;
+        worker.onmessageerror = handleWorkerFailure;
+
+        return worker;
+    }, [failCalculation]);
+
+    // Keep one warm worker while idle. Superseded work is terminated because a
+    // synchronous worker cannot process a cooperative cancellation message.
+    useEffect(() => {
+        workerRef.current = createCalculationWorker();
         return () => {
             workerRef.current?.terminate();
+            workerRef.current = null;
+            calculationInFlightRef.current = false;
         };
+    }, [createCalculationWorker]);
+
+    const invalidateCalculation = useCallback(() => {
+        calculationIdRef.current++;
+        if (!calculationInFlightRef.current) return;
+
+        calculationInFlightRef.current = false;
+        workerRef.current?.terminate();
+        workerRef.current = null;
     }, []);
+
+    const resetAnalysisState = useCallback(() => {
+        invalidateCalculation();
+        setCalculationState('idle');
+        resetAllResults();
+        setSidebarTab('input');
+    }, [invalidateCalculation, resetAllResults]);
+
+    useEffect(() => {
+        const validNodeIds = new Set(graph.nodes.map(node => node.id));
+        const removeDeletedNodes = (current: string[]) => {
+            const filtered = current.filter(nodeId => validNodeIds.has(nodeId));
+            return filtered.length === current.length ? current : filtered;
+        };
+        setManualBlueSet(removeDeletedNodes);
+        setManualRedSet(removeDeletedNodes);
+    }, [graph.nodes]);
 
     const handleGraphUpdate = useCallback((newGraph: Graph) => {
         setGraph(newGraph);
-        setCalculationState('idle');
-        resetAllResults();
-        const validNodeIds = new Set(newGraph.nodes.map(node => node.id));
-        setManualBlueSet(prev => prev.filter(nodeId => validNodeIds.has(nodeId)));
-        setManualRedSet(prev => prev.filter(nodeId => validNodeIds.has(nodeId)));
-        // Increment ID to invalidate any pending calculations
-        calculationIdRef.current++;
-        // Auto-switch back to input tab when graph changes
-        setSidebarTab('input');
-    }, [setGraph, resetAllResults]);
+        resetAnalysisState();
+    }, [setGraph, resetAnalysisState]);
 
     function handleCalculate(graphOverride?: Graph) {
+        invalidateCalculation();
         const graphToAnalyze = graphOverride ?? graph;
         if (graphOverride && !haveSameGraphStructure(graph, graphOverride)) {
             setGraph(graphOverride);
-            const validNodeIds = new Set(graphOverride.nodes.map(node => node.id));
-            setManualBlueSet(prev => prev.filter(nodeId => validNodeIds.has(nodeId)));
-            setManualRedSet(prev => prev.filter(nodeId => validNodeIds.has(nodeId)));
         }
 
         setCalculationState('calculating');
         resetAllResults();
-        setError(null);
 
-        if (!workerRef.current) return;
+        let worker = workerRef.current;
+        try {
+            if (!worker) {
+                worker = createCalculationWorker();
+                workerRef.current = worker;
+            }
+        } catch (workerError) {
+            failCalculation(workerError instanceof Error
+                ? workerError.message
+                : 'Unable to start the analysis worker.');
+            return;
+        }
 
-        // Increment ID for new calculation
-        calculationIdRef.current++;
-        const id = calculationIdRef.current;
+        const id = ++calculationIdRef.current;
         const isManualCompetitiveCalculation =
             analysisMode === 'competitive' &&
             competitiveStarterMode === 'manual';
 
-        if (isManualCompetitiveCalculation) {
-            workerRef.current.postMessage({
-                type: 'CALCULATE_MANUAL_COMPETITIVE',
-                graph: graphToAnalyze,
-                setBlue: manualBlueSet,
-                setRed: manualRedSet,
-                id
-            });
-        } else if (analysisMode === 'competitive') {
-            workerRef.current.postMessage({ type: 'CALCULATE_COMPETITIVE', graph: graphToAnalyze, id });
-        } else {
-            workerRef.current.postMessage({ type: 'CALCULATE_ZERO_FORCING', graph: graphToAnalyze, mode: analysisMode, id });
+        calculationInFlightRef.current = true;
+        try {
+            if (isManualCompetitiveCalculation) {
+                const validNodeIds = new Set(graphToAnalyze.nodes.map(node => node.id));
+                worker.postMessage({
+                    type: 'CALCULATE_MANUAL_COMPETITIVE',
+                    graph: graphToAnalyze,
+                    setBlue: manualBlueSet.filter(nodeId => validNodeIds.has(nodeId)),
+                    setRed: manualRedSet.filter(nodeId => validNodeIds.has(nodeId)),
+                    id
+                });
+            } else if (analysisMode === 'competitive') {
+                worker.postMessage({ type: 'CALCULATE_COMPETITIVE', graph: graphToAnalyze, id });
+            } else {
+                worker.postMessage({ type: 'CALCULATE_ZERO_FORCING', graph: graphToAnalyze, mode: analysisMode, id });
+            }
+        } catch (postError) {
+            calculationInFlightRef.current = false;
+            worker.terminate();
+            if (workerRef.current === worker) workerRef.current = null;
+            failCalculation(postError instanceof Error
+                ? postError.message
+                : 'Unable to send the graph to the analysis worker.');
         }
     }
 
@@ -279,6 +334,7 @@ const App: FC = () => {
     }, []);
 
     const handleManualSetNodeToggle = useCallback((nodeId: string) => {
+        resetAnalysisState();
         if (manualSelectionTarget === 'blue') {
             setManualBlueSet(prev => toggleNode(prev, nodeId));
             setManualRedSet(prev => prev.filter(id => id !== nodeId));
@@ -287,15 +343,15 @@ const App: FC = () => {
 
         setManualRedSet(prev => toggleNode(prev, nodeId));
         setManualBlueSet(prev => prev.filter(id => id !== nodeId));
-    }, [manualSelectionTarget]);
+    }, [manualSelectionTarget, resetAnalysisState]);
 
     const handleClearManualSets = useCallback(() => {
+        resetAnalysisState();
         setManualBlueSet([]);
         setManualRedSet([]);
-        setCompetitiveResults(null);
         setSelectedCompetitivePairIndex(0);
         setSelectedPathIndex(0);
-    }, []);
+    }, [resetAnalysisState]);
 
     const selectedResult: ResultDetail | undefined = results?.results[selectedSetIndex];
     const selectedCompetitivePair = competitiveResults?.results[selectedCompetitivePairIndex];
@@ -411,8 +467,7 @@ const App: FC = () => {
 
     const handleSetAnalysisMode = useCallback((mode: AnalysisMode) => {
         setAnalysisMode(mode);
-        resetAllResults();
-        setCalculationState('idle');
+        resetAnalysisState();
         setSelectedPathIndex(0);
         setSelectedCompetitivePairIndex(0);
         setManualSelectionTarget('blue');
@@ -421,7 +476,15 @@ const App: FC = () => {
             setManualBlueSet([]);
             setManualRedSet([]);
         }
-    }, [competitiveStarterMode, resetAllResults]);
+    }, [competitiveStarterMode, resetAnalysisState]);
+
+    const handleSetCompetitiveStarterMode = useCallback((mode: 'automatic' | 'manual') => {
+        setCompetitiveStarterMode(mode);
+        resetAnalysisState();
+        setSelectedPathIndex(0);
+        setSelectedCompetitivePairIndex(0);
+        setManualSelectionTarget('blue');
+    }, [resetAnalysisState]);
 
     const handleSetInputMode = useCallback((mode: 'manual' | 'visual') => {
         setInputMode(mode);
@@ -431,8 +494,18 @@ const App: FC = () => {
     // Command palette
     const handleResetGraph = useCallback(() => {
         setGraph(DEFAULT_GRAPH);
-        resetAllResults();
-    }, [setGraph, resetAllResults]);
+        resetAnalysisState();
+    }, [setGraph, resetAnalysisState]);
+
+    const handleUndo = useCallback(() => {
+        undo();
+        resetAnalysisState();
+    }, [undo, resetAnalysisState]);
+
+    const handleRedo = useCallback(() => {
+        redo();
+        resetAnalysisState();
+    }, [redo, resetAnalysisState]);
 
     const commandPalette = useCommandPalette({
         onAnalyze: handleCalculate,
@@ -526,7 +599,7 @@ const App: FC = () => {
                                                         analysisMode={analysisMode}
                                                         setAnalysisMode={handleSetAnalysisMode}
                                                         competitiveStarterMode={competitiveStarterMode}
-                                                        setCompetitiveStarterMode={setCompetitiveStarterMode}
+                                                        setCompetitiveStarterMode={handleSetCompetitiveStarterMode}
                                                         manualBlueSet={manualBlueSet}
                                                         manualRedSet={manualRedSet}
                                                         manualSelectionTarget={manualSelectionTarget}
@@ -585,12 +658,12 @@ const App: FC = () => {
                             </div>
                             <div className="flex items-center space-x-2 text-xs text-slate-500 dark:text-slate-400">
                                 {canUndo && (
-                                    <button onClick={undo} className="btn-icon" title="Undo (Ctrl+Z)">
+                                    <button onClick={handleUndo} className="btn-icon" title="Undo (Ctrl+Z)">
                                         Undo
                                     </button>
                                 )}
                                 {canRedo && (
-                                    <button onClick={redo} className="btn-icon" title="Redo (Ctrl+Shift+Z)">
+                                    <button onClick={handleRedo} className="btn-icon" title="Redo (Ctrl+Shift+Z)">
                                         Redo
                                     </button>
                                 )}
@@ -611,7 +684,6 @@ const App: FC = () => {
                                 initialBlue={initialBlueNodes}
                                 initialRed={initialRedNodes}
                                 competitiveStarterMode={competitiveStarterMode}
-                                manualSelectionTarget={manualSelectionTarget}
                                 onManualSetNodeToggle={handleManualSetNodeToggle}
                                 transparentBg={transparentBg}
                                 onTransparentBgChange={setTransparentBg}

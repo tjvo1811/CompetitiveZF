@@ -8,8 +8,6 @@ interface UseUndoRedoReturn {
     redo: () => void;
     canUndo: boolean;
     canRedo: boolean;
-    reset: (initialState: Graph) => void;
-    clearHistory: () => void;
 }
 
 export const useUndoRedo = (
@@ -51,17 +49,6 @@ export const useUndoRedo = (
             : { ...prev, currentIndex: prev.currentIndex + 1 });
     }, []);
 
-    const reset = useCallback((newInitialState: Graph) => {
-        setTimeline({ history: [newInitialState], currentIndex: 0 });
-    }, []);
-
-    const clearHistory = useCallback(() => {
-        setTimeline(prev => ({
-            history: [prev.history[prev.currentIndex]],
-            currentIndex: 0,
-        }));
-    }, []);
-
     const { history, currentIndex } = timeline;
 
     return {
@@ -71,7 +58,5 @@ export const useUndoRedo = (
         redo,
         canUndo: currentIndex > 0,
         canRedo: currentIndex < history.length - 1,
-        reset,
-        clearHistory,
     };
 };

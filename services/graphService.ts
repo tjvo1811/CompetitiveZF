@@ -14,22 +14,26 @@ function createNeighborsCache(graph: Graph): Map<string, Set<string>> {
     return neighborsCache;
 }
 
-function getPropagationHistory(
+type PropagationRun = {
+    coloredAll: boolean;
+    propagationTime: number;
+    history?: string[][];
+};
+
+function runStandardPropagation(
     graph: Graph,
-    initialSet: Set<string>,
-    neighborsCache: Map<string, Set<string>>
-): { coloredAll: boolean; history: string[][] } {
-    if (graph.nodes.length === 0) {
-        return { coloredAll: true, history: [[...initialSet]] };
-    }
-    let blackNodes = new Set(initialSet);
-    const history: string[][] = [[...blackNodes]];
+    initialSet: Iterable<string>,
+    neighborsCache: Map<string, Set<string>>,
+    recordHistory: boolean
+): PropagationRun {
+    const blackNodes = new Set(initialSet);
+    const history = recordHistory ? [[...blackNodes]] : undefined;
 
     if (blackNodes.size === graph.nodes.length) {
-        return { coloredAll: true, history };
+        return { coloredAll: true, propagationTime: 0, history };
     }
 
-    for (let step = 0; step < graph.nodes.length; step++) {
+    for (let step = 1; step <= graph.nodes.length; step++) {
         const newlyForced = new Set<string>();
         for (const blackNode of blackNodes) {
             let onlyWhiteNeighbor: string | undefined;
@@ -47,19 +51,46 @@ function getPropagationHistory(
         }
 
         if (newlyForced.size === 0) {
-            return { coloredAll: blackNodes.size === graph.nodes.length, history };
+            return { coloredAll: false, propagationTime: step - 1, history };
         }
 
-        blackNodes = new Set(blackNodes);
         for (const nodeId of newlyForced) blackNodes.add(nodeId);
-        history.push([...blackNodes]);
+        history?.push([...blackNodes]);
 
         if (blackNodes.size === graph.nodes.length) {
-            return { coloredAll: true, history };
+            return { coloredAll: true, propagationTime: step, history };
         }
     }
 
-    return { coloredAll: blackNodes.size === graph.nodes.length, history };
+    return { coloredAll: false, propagationTime: graph.nodes.length, history };
+}
+
+function getPropagationHistory(
+    graph: Graph,
+    initialSet: Iterable<string>,
+    neighborsCache: Map<string, Set<string>>
+): { coloredAll: boolean; history: string[][] } {
+    const result = runStandardPropagation(graph, initialSet, neighborsCache, true);
+    return { coloredAll: result.coloredAll, history: result.history! };
+}
+
+/**
+ * Evaluates a candidate without allocating the cumulative history used by the UI.
+ * Exhaustive searches discard almost every candidate, so keeping this hot path
+ * summary-only avoids repeated full-set copies and history snapshots.
+ */
+function getPropagationSummary(
+    graph: Graph,
+    initialSet: Iterable<string>,
+    neighborsCache: Map<string, Set<string>>
+): { coloredAll: boolean; propagationTime: number } {
+    const { coloredAll, propagationTime } = runStandardPropagation(
+        graph,
+        initialSet,
+        neighborsCache,
+        false
+    );
+    return { coloredAll, propagationTime };
 }
 
 function* getCombinations<T,>(arr: T[], k: number): Generator<T[]> {
@@ -86,91 +117,199 @@ function* getCombinations<T,>(arr: T[], k: number): Generator<T[]> {
  * Finds up to two sets for each propagation time up to a given upper bound.
  * For each time, it prioritizes the sets with the smallest size.
  */
-function findFastPropagationSets(graph: Graph, upperBound: number): ResultDetail[] {
+function findFastPropagationSets(
+    graph: Graph,
+    upperBound: number,
+    minimumSetDetails: ResultDetail[],
+    neighborsCache: Map<string, Set<string>>
+): ResultDetail[] {
     const nodeIds = graph.nodes.map(n => n.id);
-    const neighborsCache = createNeighborsCache(graph);
     const resultsByTime = new Map<number, ResultDetail[]>();
+    const minimumSetSize = minimumSetDetails[0]?.set.length ?? 0;
 
-    for (let k = 1; k <= nodeIds.length; k++) {
+    // Minimum sets were already evaluated to establish the upper bound. Seed
+    // those results instead of repeating their subset search and propagation.
+    for (const detail of minimumSetDetails) {
+        if (detail.propagationTime < 1 || detail.propagationTime > upperBound) continue;
+        const existingResults = resultsByTime.get(detail.propagationTime) ?? [];
+        if (existingResults.length < 2) {
+            existingResults.push(detail);
+            resultsByTime.set(detail.propagationTime, existingResults);
+        }
+    }
+
+    const unresolvedTimes = new Set<number>();
+    for (let time = 1; time <= upperBound; time++) {
+        if ((resultsByTime.get(time)?.length ?? 0) < 2) unresolvedTimes.add(time);
+    }
+
+    for (let k = minimumSetSize + 1; k < nodeIds.length && unresolvedTimes.size > 0; k++) {
+        // A t-step propagation needs at least t initially white vertices: every
+        // recorded round colors at least one new vertex. Once k > n - t, that
+        // time is impossible for this and all larger starter sets.
+        for (const time of unresolvedTimes) {
+            if (time > nodeIds.length - k) unresolvedTimes.delete(time);
+        }
+        if (unresolvedTimes.size === 0) break;
+
         for (const combo of getCombinations(nodeIds, k)) {
-            const { coloredAll, history } = getPropagationHistory(graph, new Set(combo), neighborsCache);
+            const summary = getPropagationSummary(graph, combo, neighborsCache);
+            if (!summary.coloredAll || !unresolvedTimes.has(summary.propagationTime)) continue;
 
-            if (coloredAll) {
-                const propagationTime = history.length - 1;
+            const { history } = getPropagationHistory(graph, combo, neighborsCache);
+            const existingResults = resultsByTime.get(summary.propagationTime) ?? [];
+            existingResults.push({
+                set: combo,
+                propagationTime: summary.propagationTime,
+                history,
+            });
+            resultsByTime.set(summary.propagationTime, existingResults);
 
-                // Check if the time is within the valid range [1, upperBound]
-                if (propagationTime > 0 && propagationTime <= upperBound) {
-                    const currentResult: ResultDetail = { 
-                        set: combo, 
-                        propagationTime, 
-                        history
-                    };
-                    const existingResults = resultsByTime.get(propagationTime) || [];
-
-                    if (existingResults.length < 2) {
-                        existingResults.push(currentResult);
-                    } else {
-                        // Array is sorted by set size, so the last element is the largest.
-                        const largestExistingSetSize = existingResults[1].set.length;
-                        if (currentResult.set.length < largestExistingSetSize) {
-                            // Replace the largest if the new one is smaller.
-                            existingResults[1] = currentResult;
-                        }
-                    }
-
-                    // Sort by set size to always keep the two smallest sets.
-                    existingResults.sort((a, b) => a.set.length - b.set.length);
-                    resultsByTime.set(propagationTime, existingResults);
-                }
+            if (existingResults.length === 2) {
+                unresolvedTimes.delete(summary.propagationTime);
+                if (unresolvedTimes.size === 0) break;
             }
         }
     }
 
-    // Flatten the map into a single array, sorted by propagation time.
     const allResults: ResultDetail[] = [];
-    const sortedTimes = Array.from(resultsByTime.keys()).sort((a, b) => a - b);
-
-    for (const time of sortedTimes) {
-        const setsForTime = resultsByTime.get(time)!;
-        allResults.push(...setsForTime);
+    for (let time = 1; time <= upperBound; time++) {
+        const setsForTime = resultsByTime.get(time);
+        if (setsForTime) allResults.push(...setsForTime);
     }
 
     return allResults;
 }
 
-/**
- * Finds all zero forcing sets of the minimum possible size (the zero forcing number).
- */
-function findMinimumSetDetails(graph: Graph): ResultDetail[] {
+type MinimumSetSummary = Pick<ResultDetail, 'set' | 'propagationTime'>;
+
+function findMinimumSetSummariesExhaustive(
+    graph: Graph,
+    neighborsCache: Map<string, Set<string>>
+): MinimumSetSummary[] {
     const nodeIds = graph.nodes.map(n => n.id);
     if (nodeIds.length === 0) return [];
 
-    const neighborsCache = createNeighborsCache(graph);
-    const minimumZeroForcingSets: ResultDetail[] = [];
-
     for (let k = 1; k <= nodeIds.length; k++) {
+        const minimumSets: MinimumSetSummary[] = [];
         for (const combo of getCombinations(nodeIds, k)) {
-            const { coloredAll, history } = getPropagationHistory(graph, new Set(combo), neighborsCache);
-            if (coloredAll) {
-                minimumZeroForcingSets.push({
-                    set: combo,
-                    propagationTime: history.length - 1,
-                    history,
-                });
+            const summary = getPropagationSummary(graph, combo, neighborsCache);
+            if (summary.coloredAll) {
+                minimumSets.push({ set: combo, propagationTime: summary.propagationTime });
             }
         }
-        if (minimumZeroForcingSets.length > 0) {
-            break;
+        if (minimumSets.length > 0) return minimumSets;
+    }
+
+    // Preserve the historical fallback for malformed Graph values (for a valid
+    // graph, the full vertex set always succeeds).
+    const { history } = getPropagationHistory(graph, nodeIds, neighborsCache);
+    return [{ set: nodeIds, propagationTime: history.length - 1 }];
+}
+
+function findConnectedComponents(
+    nodeIds: string[],
+    neighborsCache: Map<string, Set<string>>
+): string[][] {
+    const visited = new Set<string>();
+    const components: string[][] = [];
+
+    for (const startNode of nodeIds) {
+        if (visited.has(startNode)) continue;
+
+        const componentNodes = new Set<string>();
+        const pending = [startNode];
+        visited.add(startNode);
+
+        while (pending.length > 0) {
+            const nodeId = pending.pop()!;
+            componentNodes.add(nodeId);
+            for (const neighbor of neighborsCache.get(nodeId) ?? []) {
+                if (visited.has(neighbor)) continue;
+                visited.add(neighbor);
+                pending.push(neighbor);
+            }
         }
+
+        // Preserve the original graph order used by exhaustive combinations.
+        components.push(nodeIds.filter(nodeId => componentNodes.has(nodeId)));
     }
 
-    if (minimumZeroForcingSets.length === 0 && nodeIds.length > 0) {
-        // This handles disconnected graphs where only the full set works.
-        const { history } = getPropagationHistory(graph, new Set(nodeIds), neighborsCache);
-        return [{ set: nodeIds, propagationTime: history.length - 1, history }];
+    return components;
+}
+
+function findMinimumSetSummaries(
+    graph: Graph,
+    neighborsCache: Map<string, Set<string>>
+): MinimumSetSummary[] {
+    const nodeIds = graph.nodes.map(node => node.id);
+    if (nodeIds.length === 0) return [];
+
+    const knownNodeIds = new Set(nodeIds);
+    const isWellFormedGraph = knownNodeIds.size === nodeIds.length && graph.edges.every(
+        edge => knownNodeIds.has(edge.source) && knownNodeIds.has(edge.target)
+    );
+    if (!isWellFormedGraph) {
+        return findMinimumSetSummariesExhaustive(graph, neighborsCache);
     }
 
-    return minimumZeroForcingSets;
+    const components = findConnectedComponents(nodeIds, neighborsCache);
+    if (components.length <= 1) {
+        return findMinimumSetSummariesExhaustive(graph, neighborsCache);
+    }
+
+    const componentMinimumSets = components.map(componentNodeIds => {
+        const componentNodeSet = new Set(componentNodeIds);
+        const componentGraph: Graph = {
+            nodes: graph.nodes.filter(node => componentNodeSet.has(node.id)),
+            edges: graph.edges.filter(edge =>
+                componentNodeSet.has(edge.source) && componentNodeSet.has(edge.target)
+            ),
+        };
+        const componentNeighbors = createNeighborsCache(componentGraph);
+        return findMinimumSetSummariesExhaustive(componentGraph, componentNeighbors);
+    });
+
+    let combinedSets: string[][] = [[]];
+    for (const componentSets of componentMinimumSets) {
+        const nextCombinedSets: string[][] = [];
+        for (const existingSet of combinedSets) {
+            for (const componentSet of componentSets) {
+                nextCombinedSets.push([...existingSet, ...componentSet.set]);
+            }
+        }
+        combinedSets = nextCombinedSets;
+    }
+
+    const nodeOrder = new Map(nodeIds.map((nodeId, index) => [nodeId, index] as const));
+    for (const set of combinedSets) {
+        set.sort((first, second) => nodeOrder.get(first)! - nodeOrder.get(second)!);
+    }
+    combinedSets.sort((first, second) => {
+        for (let index = 0; index < first.length; index++) {
+            const difference = nodeOrder.get(first[index])! - nodeOrder.get(second[index])!;
+            if (difference !== 0) return difference;
+        }
+        return first.length - second.length;
+    });
+
+    return combinedSets.map(set => {
+        const { propagationTime } = getPropagationSummary(graph, set, neighborsCache);
+        return { set, propagationTime };
+    });
+}
+
+/**
+ * Finds all zero forcing sets of the minimum possible size (the zero forcing number).
+ */
+function findMinimumSetDetails(
+    graph: Graph,
+    neighborsCache: Map<string, Set<string>> = createNeighborsCache(graph)
+): ResultDetail[] {
+    return findMinimumSetSummaries(graph, neighborsCache).map(({ set, propagationTime }) => {
+        const { history } = getPropagationHistory(graph, set, neighborsCache);
+        return { set, propagationTime, history };
+    });
 }
 
 type CompetitiveForceIndicators = { blue: boolean; red: boolean };
@@ -252,12 +391,29 @@ function collectCompetitiveForceIndicators(
  * Runs the competitive color-change rule in simultaneous rounds.
  * Legal forces may color an uncolored target or recolor a colored target.
  */
-export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRed: string[]): GameState[] {
+type CompetitiveSimulationContext = {
+    neighborsCache: Map<string, Set<string>>;
+    orderedNodeIds: string[];
+};
+
+function createCompetitiveSimulationContext(graph: Graph): CompetitiveSimulationContext {
+    return {
+        neighborsCache: createNeighborsCache(graph),
+        orderedNodeIds: graph.nodes.map(node => node.id).sort((a, b) => a.localeCompare(b)),
+    };
+}
+
+function runCompetitiveSimulationWithContext(
+    graph: Graph,
+    initialBlue: string[],
+    initialRed: string[],
+    context: CompetitiveSimulationContext
+): GameState[] {
     const history: GameState[] = [];
     const initialState: GameState = new Map();
     initialBlue.forEach(id => initialState.set(id, 'blue'));
     initialRed.forEach(id => initialState.set(id, 'red'));
-    history.push(new Map(initialState));
+    history.push(initialState);
 
     if (graph.nodes.length === 0) {
         return history;
@@ -268,16 +424,14 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
     }
 
     let currentGameState = initialState;
-    const neighborsCache = createNeighborsCache(graph);
-    const orderedNodeIds = graph.nodes.map(node => node.id).sort((a, b) => a.localeCompare(b));
-    const stateKey = (state: GameState) => orderedNodeIds
+    const stateKey = (state: GameState) => context.orderedNodeIds
         .map(nodeId => state.get(nodeId) ?? 'white')
         .join('|');
     let currentStateKey = stateKey(initialState);
     const seenStates = new Set([currentStateKey]);
 
     while (true) {
-        const forceIndicators = collectCompetitiveForceIndicators(currentGameState, neighborsCache);
+        const forceIndicators = collectCompetitiveForceIndicators(currentGameState, context.neighborsCache);
 
         if (forceIndicators.size === 0) {
             break;
@@ -295,7 +449,7 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
             } else if (blue && !red) {
                 resolvedColor = 'blue';
             } else {
-                const targetNeighbors = neighborsCache.get(target);
+                const targetNeighbors = context.neighborsCache.get(target);
                 let redNeighbors = 0;
                 let blueNeighbors = 0;
 
@@ -322,7 +476,7 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
 
         currentGameState = nextGameState;
         currentStateKey = nextStateKey;
-        history.push(new Map(currentGameState));
+        history.push(currentGameState);
 
         if (graph.nodes.every(node => currentGameState.has(node.id))) {
             break;
@@ -337,6 +491,15 @@ export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], in
     return history;
 }
 
+export function runCompetitiveSimulation(graph: Graph, initialBlue: string[], initialRed: string[]): GameState[] {
+    return runCompetitiveSimulationWithContext(
+        graph,
+        initialBlue,
+        initialRed,
+        createCompetitiveSimulationContext(graph)
+    );
+}
+
 function historyFillsGraph(graph: Graph, history: GameState[]): boolean {
     if (history.length === 0) return false;
     const finalState = history[history.length - 1];
@@ -347,7 +510,7 @@ function createCompetitiveResultDetail(
     graph: Graph,
     setBlue: string[],
     setRed: string[],
-    simulationRunner: (graph: Graph, initialBlue: string[], initialRed: string[]) => GameState[] = runCompetitiveSimulation
+    simulationRunner: (graph: Graph, initialBlue: string[], initialRed: string[]) => GameState[]
 ): CompetitiveResultDetail {
     const history = simulationRunner(graph, setBlue, setRed);
     return {
@@ -364,36 +527,64 @@ function createCompetitiveResultDetail(
 }
 
 export function analyzeCompetitivePropagation(graph: Graph): CompetitiveCalculationResult {
-    const allMinimumSetDetails = findMinimumSetDetails(graph);
+    const simulationContext = createCompetitiveSimulationContext(graph);
+    const allMinimumSets = findMinimumSetSummaries(graph, simulationContext.neighborsCache);
 
-    if (allMinimumSetDetails.length < 2) {
+    if (allMinimumSets.length < 2) {
         return { results: [] };
     }
 
-    // Helper to find disjoint pairs from a list of sets
-    const findPairs = (sets: string[][]) => {
-        const pairs: CompetitiveResultDetail[] = [];
-        for (let i = 0; i < sets.length; i++) {
-            for (let j = i + 1; j < sets.length; j++) {
-                const setA_nodes = sets[i];
-                const setB_nodes = sets[j];
-                const setB = new Set(setB_nodes);
-                if (!setA_nodes.some(nodeId => setB.has(nodeId))) {
-                    const sortedA = [...setA_nodes].sort();
-                    const sortedB = [...setB_nodes].sort();
-                    pairs.push(createCompetitiveResultDetail(graph, sortedA, sortedB, runCompetitiveSimulation));
-                    pairs.push(createCompetitiveResultDetail(graph, sortedB, sortedA, runCompetitiveSimulation));
+    const minimumSetSize = allMinimumSets[0].set.length;
+    if (minimumSetSize * 2 > graph.nodes.length) {
+        return { results: [] };
+    }
+
+    const preparedSets = allMinimumSets.map(({ set }) => {
+        const sorted = [...set].sort();
+        return {
+            sorted,
+            members: new Set(sorted),
+            signature: JSON.stringify(sorted),
+        };
+    });
+    const simulationRunner = (_graph: Graph, initialBlue: string[], initialRed: string[]) =>
+        runCompetitiveSimulationWithContext(graph, initialBlue, initialRed, simulationContext);
+    const pairs: CompetitiveResultDetail[] = [];
+    const addOrientedPair = (firstIndex: number, secondIndex: number) => {
+        const first = preparedSets[firstIndex].sorted;
+        const second = preparedSets[secondIndex].sorted;
+        pairs.push(createCompetitiveResultDetail(graph, first, second, simulationRunner));
+        pairs.push(createCompetitiveResultDetail(graph, second, first, simulationRunner));
+    };
+
+    if (minimumSetSize * 2 === graph.nodes.length) {
+        // Equal-size disjoint sets must be complements. Indexing them avoids the
+        // quadratic pair scan common in disconnected matching graphs.
+        const indexBySignature = new Map(
+            preparedSets.map((set, index) => [set.signature, index] as const)
+        );
+        const sortedNodeIds = graph.nodes.map(node => node.id).sort();
+
+        for (let index = 0; index < preparedSets.length; index++) {
+            const complement = sortedNodeIds.filter(nodeId => !preparedSets[index].members.has(nodeId));
+            const complementIndex = indexBySignature.get(JSON.stringify(complement));
+            if (complementIndex !== undefined && complementIndex > index) {
+                addOrientedPair(index, complementIndex);
+            }
+        }
+    } else {
+        for (let firstIndex = 0; firstIndex < preparedSets.length; firstIndex++) {
+            for (let secondIndex = firstIndex + 1; secondIndex < preparedSets.length; secondIndex++) {
+                const first = preparedSets[firstIndex];
+                const second = preparedSets[secondIndex];
+                if (!first.sorted.some(nodeId => second.members.has(nodeId))) {
+                    addOrientedPair(firstIndex, secondIndex);
                 }
             }
         }
-        return pairs;
-    };
+    }
 
-    // Find all disjoint pairs from ALL minimum zero-forcing sets
-    const allMinimumSets = allMinimumSetDetails.map(r => r.set);
-    const disjointPairs = findPairs(allMinimumSets);
-
-    return { results: disjointPairs };
+    return { results: pairs };
 }
 
 function normalizeManualCompetitiveSets(graph: Graph, setBlue: string[], setRed: string[]) {
@@ -437,8 +628,10 @@ export function analyzeZeroForcing(graph: Graph, mode: Exclude<AnalysisMode, 'co
         return { results: [{ set: [], propagationTime: 0, history: [[]] }] };
     }
 
+    const neighborsCache = createNeighborsCache(graph);
+
     if (mode === 'minimumTime') {
-        const minimumSetDetails = findMinimumSetDetails(graph);
+        const minimumSetDetails = findMinimumSetDetails(graph, neighborsCache);
         if (minimumSetDetails.length === 0) return { results: [] };
 
         const minTimeOfMinimumSet = Math.min(...minimumSetDetails.map(r => r.propagationTime));
@@ -448,11 +641,11 @@ export function analyzeZeroForcing(graph: Graph, mode: Exclude<AnalysisMode, 'co
             return { results: [] };
         }
 
-        const results = findFastPropagationSets(graph, upperBound);
+        const results = findFastPropagationSets(graph, upperBound, minimumSetDetails, neighborsCache);
         return { results };
     }
 
-    const allMinimumSetDetails = findMinimumSetDetails(graph);
+    const allMinimumSetDetails = findMinimumSetDetails(graph, neighborsCache);
 
     if (allMinimumSetDetails.length === 0) {
         return { results: [] };

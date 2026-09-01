@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import type { Graph, AnalysisMode, GameState, NodeColor } from '../types';
+import type { Graph, AnalysisMode, GameState } from '../types';
 import { MaximizeIcon, MinimizeIcon, PlusIcon, MinusIcon, CameraIcon, ChevronLeftIcon, ChevronRightIcon } from './IconComponents';
 import { exportCurrentGraph } from '../utils/exportGraph';
 import { useGraphSimulation, SimulationNode } from '../hooks/useGraphSimulation';
@@ -21,7 +21,6 @@ interface GraphDisplayProps {
     gameState: GameState | null;
     initialBlue: Set<string>;
     initialRed: Set<string>;
-    manualSelectionTarget: NodeColor;
     onManualSetNodeToggle: (nodeId: string) => void;
     transparentBg: boolean;
     onTransparentBgChange: (value: boolean) => void;
@@ -42,7 +41,6 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     gameState,
     initialBlue,
     initialRed,
-    manualSelectionTarget,
     onManualSetNodeToggle,
     transparentBg,
     onTransparentBgChange,
@@ -79,7 +77,8 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
         inputMode,
         visualEditorTool,
         onGraphUpdate,
-        lastClickPosition
+        lastClickPosition,
+        isManualCompetitiveMode
     );
 
     // 3. Handle Color and Style Updates
@@ -207,7 +206,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                 nodeElements.style('cursor', null);
             };
         }
-    }, [selectionsRef, isManualCompetitiveMode, onManualSetNodeToggle, manualSelectionTarget]);
+    }, [selectionsRef, isManualCompetitiveMode, onManualSetNodeToggle]);
 
     // Setup right-click context menu on nodes
     useEffect(() => {

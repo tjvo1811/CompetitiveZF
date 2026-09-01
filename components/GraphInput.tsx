@@ -145,7 +145,6 @@ const GraphInput: FC<GraphInputProps> = ({
     const activeToolClasses = "bg-st-red-600 text-white";
     const inactiveToolClasses = "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600";
     const isCompetitiveMode = analysisMode === 'competitive';
-    const manualModeDescription = 'Choose a color, then click nodes to build disjoint starter sets. Either set may be empty, and the result may be complete or incomplete.';
     const toggleAnalysisSection = (sectionId: 'standard' | 'competitive') => {
         setExpandedSections(prev => ({ ...prev, [sectionId]: !prev[sectionId] }));
     };
@@ -267,9 +266,6 @@ const GraphInput: FC<GraphInputProps> = ({
 
                     {competitiveStarterMode === 'manual' && (
                         <>
-                            <p className="text-sm text-slate-600 dark:text-slate-300">
-                                {manualModeDescription}
-                            </p>
                             <div className="grid grid-cols-2 gap-2">
                                 <button
                                     onClick={() => setManualSelectionTarget('blue')}

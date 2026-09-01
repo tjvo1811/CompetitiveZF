@@ -2,7 +2,9 @@
 export default {
     content: [
         "./index.html",
-        "./**/*.{js,ts,jsx,tsx}",
+        "./App.tsx",
+        "./index.tsx",
+        "./components/**/*.{ts,tsx}",
     ],
     darkMode: 'class',
     theme: {
@@ -32,32 +34,9 @@ export default {
                     '0%, 100%': { transform: 'scale(1)', opacity: '1' },
                     '50%': { transform: 'scale(1.05)', opacity: '0.9' },
                 },
-                'slide-in-right': {
-                    '0%': { transform: 'translateX(100%)', opacity: '0' },
-                    '100%': { transform: 'translateX(0)', opacity: '1' },
-                },
-                'slide-out-right': {
-                    '0%': { transform: 'translateX(0)', opacity: '1' },
-                    '100%': { transform: 'translateX(100%)', opacity: '0' },
-                },
-                'fade-in': {
-                    '0%': { opacity: '0' },
-                    '100%': { opacity: '1' },
-                },
-                'zoom-in': {
-                    '0%': { transform: 'scale(0.95)', opacity: '0' },
-                    '100%': { transform: 'scale(1)', opacity: '1' },
-                },
             },
             animation: {
                 'pulse-strong': 'pulse-strong 2s ease-in-out infinite',
-                'slide-in-right': 'slide-in-right 0.3s ease-out',
-                'slide-out-right': 'slide-out-right 0.3s ease-in',
-                'fade-in': 'fade-in 0.2s ease-out',
-                'zoom-in': 'zoom-in 0.2s ease-out',
-            },
-            backdropBlur: {
-                xs: '2px',
             },
         },
     },

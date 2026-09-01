@@ -71,14 +71,14 @@ export function useGraphSimulation(
         simulationRef.current = simulation;
 
         simulation.on("tick", () => {
-            linkGroup.selectAll<SVGLineElement, ResolvedSimulationLink>("line")
-                .attr("x1", d => d.source.x!)
+            selectionsRef.current.linkElements
+                ?.attr("x1", d => d.source.x!)
                 .attr("y1", d => d.source.y!)
                 .attr("x2", d => d.target.x!)
                 .attr("y2", d => d.target.y!);
 
-            nodeGroup.selectAll<SVGGElement, SimulationNode>("g")
-                .attr("transform", d => `translate(${d.x},${d.y})`);
+            selectionsRef.current.nodeElements
+                ?.attr("transform", d => `translate(${d.x},${d.y})`);
         });
 
         const zoomHandler = d3.zoom<SVGSVGElement, unknown>()
@@ -214,28 +214,5 @@ export function useGraphSimulation(
         simulation.alpha(hasNewNodes ? 1 : 0.3).restart();
     }, [graph]);
 
-    // --- Effect 3: Update edge colors based on dark mode ---
-    useEffect(() => {
-        const { linkElements } = selectionsRef.current;
-        if (!linkElements) return;
-
-        const updateEdgeColors = () => {
-            const isDark = document.documentElement.classList.contains('dark');
-            linkElements.attr("stroke", isDark ? "#ffffff" : "#000000");
-        };
-
-        // Update immediately
-        updateEdgeColors();
-
-        // Watch for theme changes
-        const observer = new MutationObserver(updateEdgeColors);
-        observer.observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ['class']
-        });
-
-        return () => observer.disconnect();
-    }, [graph]);
-
-    return { simulationRef, selectionsRef, lastClickPosition };
+    return { selectionsRef, lastClickPosition };
 }

@@ -26,6 +26,8 @@ const statsVariants: Variants = {
     visible: { opacity: 1, scale: 1, transition: { duration: 0.4, ease: 'easeOut' } },
 };
 
+const getResultRowDelay = (index: number) => Math.min(index, 10) * 0.05;
+
 type StandardAnimationState = {
     isPlaying: boolean;
     currentStep: number;
@@ -173,7 +175,10 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
             .map((pair, i) => {
                 const paths = pair.allPaths && pair.allPaths.length > 0 ? pair.allPaths : [];
                 const matchingPaths = paths.filter(p => isComplete ? p.fillsGraph : !p.fillsGraph);
-                return { ...pair, allPaths: matchingPaths, originalIndex: i };
+                const searchableNodes = new Set<string>();
+                for (const nodeId of pair.setBlue) searchableNodes.add(nodeId.toLowerCase());
+                for (const nodeId of pair.setRed) searchableNodes.add(nodeId.toLowerCase());
+                return { ...pair, allPaths: matchingPaths, originalIndex: i, searchableNodes };
             })
             .filter(pair => pair.allPaths.length > 0);
     }, [competitiveResults, competitiveSubTab]);
@@ -182,10 +187,9 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
         const searchNodes = getSearchNodes(searchQuery);
         if (searchNodes.length === 0) return tabFilteredPairs;
 
-        return tabFilteredPairs.filter(pair => {
-            const allNodes = [...pair.setBlue, ...pair.setRed].map(n => n.toLowerCase());
-            return searchNodes.every(searchNode => allNodes.includes(searchNode));
-        });
+        return tabFilteredPairs.filter(pair =>
+            searchNodes.every(searchNode => pair.searchableNodes.has(searchNode))
+        );
     }, [tabFilteredPairs, searchQuery]);
 
     const visiblePairCountBeforeSearch = tabFilteredPairs.length;
@@ -483,7 +487,7 @@ const CompetitiveDisplay: FC<ResultsDisplayProps> = ({
                                         <motion.button
                                             initial={{ opacity: 0, x: -10 }}
                                             animate={{ opacity: 1, x: 0 }}
-                                            transition={{ delay: i * 0.05 }}
+                                            transition={{ delay: getResultRowDelay(i) }}
                                             onClick={() => onSelectCompetitivePair(originalIndex)}
                                             whileHover={{ scale: 1.01 }}
                                             whileTap={{ scale: 0.99 }}
@@ -621,7 +625,11 @@ const StandardDisplay: FC<ResultsDisplayProps> = ({ results, onAnimate, animatio
 
     const selectedResult = results?.results[selectedSetIndex];
     const indexedResults = useMemo(
-        () => results?.results.map((result, originalIndex) => ({ ...result, originalIndex })) ?? [],
+        () => results?.results.map((result, originalIndex) => ({
+            ...result,
+            originalIndex,
+            searchableNodes: new Set(result.set.map(nodeId => nodeId.toLowerCase())),
+        })) ?? [],
         [results],
     );
 
@@ -630,10 +638,9 @@ const StandardDisplay: FC<ResultsDisplayProps> = ({ results, onAnimate, animatio
         const searchNodes = getSearchNodes(searchQuery);
         if (searchNodes.length === 0) return indexedResults;
 
-        return indexedResults.filter(result => {
-                const setNodes = result.set.map(node => node.toLowerCase());
-                return searchNodes.every(searchNode => setNodes.includes(searchNode));
-            });
+        return indexedResults.filter(result =>
+            searchNodes.every(searchNode => result.searchableNodes.has(searchNode))
+        );
     }, [indexedResults, searchQuery]);
 
     const currentTitles = getStandardModeContent(analysisMode);
@@ -762,7 +769,7 @@ const StandardDisplay: FC<ResultsDisplayProps> = ({ results, onAnimate, animatio
                                     key={originalIndex}
                                     initial={{ opacity: 0, x: -10 }}
                                     animate={{ opacity: 1, x: 0 }}
-                                    transition={{ delay: i * 0.05 }}
+                                    transition={{ delay: getResultRowDelay(i) }}
                                     onClick={() => onSelectSet(originalIndex)}
                                     whileHover={{ scale: 1.01 }}
                                     whileTap={{ scale: 0.99 }}

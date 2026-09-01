@@ -72,22 +72,3 @@ export const useKeyboardShortcuts = ({
 
     return { shortcuts: shortcutsRef.current };
 };
-
-// Helper function to format shortcut for display
-export const formatShortcut = (shortcut: KeyboardShortcut): string => {
-    const parts: string[] = [];
-
-    if (shortcut.ctrl || shortcut.meta) {
-        parts.push(navigator.platform.includes('Mac') ? '⌘' : 'Ctrl');
-    }
-    if (shortcut.shift) {
-        parts.push('⇧');
-    }
-    if (shortcut.alt) {
-        parts.push(navigator.platform.includes('Mac') ? '⌥' : 'Alt');
-    }
-
-    parts.push(shortcut.key.toUpperCase());
-
-    return parts.join('+');
-};

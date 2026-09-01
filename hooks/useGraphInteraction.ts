@@ -10,7 +10,8 @@ export function useGraphInteraction(
     inputMode: 'manual' | 'visual',
     visualEditorTool: 'select' | 'addNode' | 'addEdge' | 'remove',
     onGraphUpdate: (graph: Graph) => void,
-    lastClickPosition: React.MutableRefObject<{ x: number; y: number } | null>
+    lastClickPosition: React.MutableRefObject<{ x: number; y: number } | null>,
+    manualNodeSelectionActive: boolean
 ) {
     const [edgeStartNode, setEdgeStartNode] = useState<SimulationNode | null>(null);
 
@@ -105,8 +106,9 @@ export function useGraphInteraction(
 
         if (tooltip) {
             nodeElements.on("mouseover", (event, d) => {
-                tooltip.style("opacity", 1).html(`ID: <strong>${d.id}</strong>`)
-                    .style("left", `${event.pageX + 15}px`).style("top", `${event.pageY - 15}px`);
+                tooltip.style("opacity", 1).text("ID: ");
+                tooltip.append("strong").text(d.id);
+                tooltip.style("left", `${event.pageX + 15}px`).style("top", `${event.pageY - 15}px`);
             }).on("mousemove", (event) => {
                 tooltip.style("left", `${event.pageX + 15}px`).style("top", `${event.pageY - 15}px`);
             }).on("mouseout", () => {
@@ -115,7 +117,7 @@ export function useGraphInteraction(
         }
 
         return cleanup;
-    }, [inputMode, visualEditorTool, graph, onGraphUpdate, edgeStartNode, selectionsRef, tooltipRef, lastClickPosition]);
+    }, [inputMode, visualEditorTool, graph, onGraphUpdate, edgeStartNode, selectionsRef, tooltipRef, lastClickPosition, manualNodeSelectionActive]);
 
     return { edgeStartNode };
 }
