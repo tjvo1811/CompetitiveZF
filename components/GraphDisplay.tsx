@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type { Graph, AnalysisMode, GameState } from '../types';
 import { MaximizeIcon, MinimizeIcon, PlusIcon, MinusIcon, CameraIcon, ChevronLeftIcon, ChevronRightIcon } from './IconComponents';
 import { exportCurrentGraph } from '../utils/exportGraph';
+import { getNodeLabelColor } from '../utils/nodeColors';
 import { useGraphSimulation, SimulationNode } from '../hooks/useGraphSimulation';
 import { useGraphInteraction } from '../hooks/useGraphInteraction';
 import FloatingToolbar from './FloatingToolbar';
@@ -124,6 +125,10 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
 
         circles.classed("animate-pulse-strong", pulseFunction);
         circles.transition().duration(200).attr("fill", fillFunction);
+
+        // Keep IDs legible as analysis and editor states change the node colors.
+        selectionsRef.current.nodeElements?.select("text")
+            .attr("fill", (d: SimulationNode) => getNodeLabelColor(fillFunction(d)));
     }, [coloredNodes, highlightedNodes, isAnimating, edgeStartNode, graph, analysisMode, gameState, initialBlue, initialRed, selectionsRef, isCompetitiveLikeMode, inputMode]);
 
     const handleZoomIn = () => {
@@ -206,7 +211,7 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
                 nodeElements.style('cursor', null);
             };
         }
-    }, [selectionsRef, isManualCompetitiveMode, onManualSetNodeToggle]);
+    }, [selectionsRef, isManualCompetitiveMode, onManualSetNodeToggle, graph, inputMode, visualEditorTool, edgeStartNode, onGraphUpdate]);
 
     // Setup right-click context menu on nodes
     useEffect(() => {
@@ -264,11 +269,13 @@ const GraphDisplay: React.FC<GraphDisplayProps> = ({
     }, [inputMode, selectionsRef, handleDeleteNode, handleStartEdgeFromNode, handleSelectNode, handleDeleteEdge]);
 
     return (
-        <div className={isExpanded ? "lab-canvas-surface fixed inset-0 z-50" : "lab-canvas-surface w-full h-full absolute inset-0 overflow-hidden"}>
+        <div className={isExpanded ? "graph-display lab-canvas-surface fixed inset-0 z-50 overflow-hidden" : "graph-display lab-canvas-surface w-full h-full absolute inset-0 overflow-hidden"}>
             <svg ref={svgRef} className="graph-canvas"></svg>
             <div
                 ref={tooltipRef}
-                className="lab-mono absolute opacity-0 pointer-events-none bg-[#211f1b] text-[#fffaf0] text-[11px] rounded-[2px] px-2 py-1 border border-[#c68d2c] transition-opacity duration-200 z-20"
+                role="tooltip"
+                aria-hidden="true"
+                className="lab-mono absolute opacity-0 pointer-events-none whitespace-nowrap max-w-[calc(100%-16px)] overflow-hidden text-ellipsis bg-[#211f1b] text-[#fffaf0] text-[11px] rounded-[2px] px-2 py-1 border border-[#c68d2c] transition-opacity duration-200 z-20"
             ></div>
             <div className="absolute top-2 right-2 flex flex-col space-y-2">
                 <button

@@ -129,13 +129,13 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose, comman
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: -20 }}
                         transition={{ duration: 0.15, ease: 'easeOut' }}
-                        className="fixed top-[20%] left-1/2 -translate-x-1/2 w-full max-w-lg z-50"
+                        className="fixed top-[20%] left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-lg max-h-[calc(80dvh-1rem)] flex flex-col z-50"
                     >
-                        <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden min-h-0 flex flex-col">
                             {/* Search Input */}
-                            <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+                            <div className="flex shrink-0 items-center gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-700">
                                 <svg
-                                    className="w-5 h-5 text-slate-400"
+                                    className="w-5 h-5 shrink-0 text-slate-400"
                                     fill="none"
                                     stroke="currentColor"
                                     viewBox="0 0 24 24"
@@ -153,7 +153,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose, comman
                                     value={query}
                                     onChange={(e) => setQuery(e.target.value)}
                                     placeholder="Type a command or search..."
-                                    className="flex-1 bg-transparent text-slate-900 dark:text-slate-100 placeholder-slate-400 outline-none text-sm"
+                                    className="flex-1 min-w-0 bg-transparent text-slate-900 dark:text-slate-100 placeholder-slate-400 outline-none text-sm"
                                 />
                                 <kbd className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-400 bg-slate-100 dark:bg-slate-700 rounded">
                                     ESC
@@ -163,7 +163,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose, comman
                             {/* Commands List */}
                             <div
                                 ref={listRef}
-                                className="max-h-80 overflow-y-auto py-2"
+                                className="min-h-0 max-h-80 overflow-y-auto py-2"
                             >
                                 {filteredCommands.length === 0 ? (
                                     <div className="px-4 py-8 text-center text-slate-500 text-sm">
@@ -205,7 +205,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose, comman
                             </div>
 
                             {/* Footer */}
-                            <div className="flex items-center justify-between px-4 py-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-400">
+                            <div className="flex shrink-0 items-center justify-between px-4 py-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-400">
                                 <div className="flex items-center gap-4">
                                     <span className="flex items-center gap-1">
                                         <kbd className="px-1 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px]">↑</kbd>

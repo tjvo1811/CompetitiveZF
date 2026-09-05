@@ -32,7 +32,7 @@ const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 20, scale: 0.95 }}
                     transition={{ duration: 0.2, ease: 'easeOut' }}
-                    className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10"
+                    className="graph-editor-toolbar absolute bottom-6 left-1/2 -translate-x-1/2 z-10"
                 >
                     <div className="flex items-center gap-1 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md rounded-2xl shadow-xl border border-slate-200/50 dark:border-slate-700/50 p-1.5">
                         {/* Tool buttons */}
@@ -90,4 +90,3 @@ const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
 };
 
 export default FloatingToolbar;
-

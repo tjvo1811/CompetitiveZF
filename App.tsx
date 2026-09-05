@@ -10,6 +10,7 @@ import { GraphPresets } from './components/GraphPresets';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { exportAllSteps as exportAllStepsUtil } from './utils/exportGraph';
+import { getNodeLabelColor } from './utils/nodeColors';
 import { haveSameGraphStructure } from './services/graphFormat';
 
 
@@ -47,8 +48,26 @@ function setSvgNodeFills(
         const text = nodeElement.querySelector('text');
         if (!circle || !text) return;
 
-        circle.setAttribute('fill', getFill(text.textContent || ''));
+        const fill = getFill(text.textContent || '');
+        circle.setAttribute('fill', fill);
+        text.setAttribute('fill', getNodeLabelColor(fill));
     });
+}
+
+function captureSvgNodeFills(nodeElements: NodeListOf<SVGGElement>): () => void {
+    const originalFills = Array.from(nodeElements).flatMap(nodeElement =>
+        Array.from(nodeElement.querySelectorAll<SVGElement>('circle, text'), element => ({
+            element,
+            fill: element.getAttribute('fill'),
+        }))
+    );
+
+    return () => {
+        originalFills.forEach(({ element, fill }) => {
+            if (fill === null) element.removeAttribute('fill');
+            else element.setAttribute('fill', fill);
+        });
+    };
 }
 
 function toggleNode(nodeIds: string[], nodeId: string): string[] {
@@ -413,29 +432,25 @@ const App: FC = () => {
         if (!svg || history.length === 0) return;
 
         const nodeElements = svg.querySelectorAll<SVGGElement>('g > g > g');
+        const restoreState = captureSvgNodeFills(nodeElements);
 
         const applyStep = (stepIndex: number) => {
             const coloredSet = new Set(history[stepIndex]);
             setSvgNodeFills(nodeElements, nodeId => coloredSet.has(nodeId) ? '#334155' : '#fca5a5');
         };
 
-        const currentStep = animationState?.currentStep ?? 0;
-        const restoreState = () => {
-            const restoreSet = new Set(history[currentStep] || selectedResult?.set || []);
-            setSvgNodeFills(nodeElements, nodeId => restoreSet.has(nodeId) ? '#334155' : '#fca5a5');
-        };
-
         await exportAllStepsUtil(svg, history.length, applyStep, restoreState, {
             transparent: transparentBg,
             filename: 'forcing-steps.zip',
         });
-    }, [transparentBg, animationState, selectedResult]);
+    }, [transparentBg]);
 
     const exportCompetitiveHistoryAsZip = useCallback(async (history: GameState[], filename: string) => {
         const svg = graphSvgRef.current;
         if (!svg || history.length === 0) return;
 
         const nodeElements = svg.querySelectorAll<SVGGElement>('g > g > g');
+        const restoreState = captureSvgNodeFills(nodeElements);
 
         const applyStep = (stepIndex: number) => {
             const gameState = history[stepIndex];
@@ -445,21 +460,11 @@ const App: FC = () => {
             });
         };
 
-        const currentStep = competitiveAnimationState?.currentStep ?? 0;
-        const restoreState = () => {
-            const restoreGameState = history[currentStep] || history[0];
-            if (!restoreGameState) return;
-            setSvgNodeFills(nodeElements, nodeId => {
-                const color = restoreGameState.get(nodeId);
-                return color ? competitiveNodeColors[color] || '#e5e7eb' : '#e5e7eb';
-            });
-        };
-
         await exportAllStepsUtil(svg, history.length, applyStep, restoreState, {
             transparent: transparentBg,
             filename,
         });
-    }, [transparentBg, competitiveAnimationState]);
+    }, [transparentBg]);
 
     const handleExportAllCompetitiveSteps = useCallback(async (history: GameState[]) => {
         await exportCompetitiveHistoryAsZip(history, 'forcing-steps.zip');
@@ -651,7 +656,7 @@ const App: FC = () => {
 
                     {/* Graph visualization */}
                     <div className="lab-panel flex flex-col min-h-[520px] lg:min-h-0 overflow-hidden">
-                        <div className="flex min-h-11 shrink-0 justify-between items-center border-b border-[var(--lab-line)] px-3 py-1.5">
+                        <div className="flex flex-wrap gap-2 min-h-11 shrink-0 justify-between items-center border-b border-[var(--lab-line)] px-3 py-1.5">
                             <div className="flex items-center gap-3">
                                 <h2 className="lab-section-label text-[var(--lab-ink)]">Graph View</h2>
                                 <GraphPresets onSelectGraph={handleGraphUpdate} />
@@ -696,8 +701,8 @@ const App: FC = () => {
 
             {/* Status bar */}
             <footer className="lab-status shrink-0 px-4 py-1.5">
-                <div className="w-full flex justify-between items-center text-[10px] sm:text-xs">
-                    <div className="flex items-center gap-4">
+                <div className="w-full flex flex-wrap gap-x-4 gap-y-1 justify-between items-center text-[10px] sm:text-xs">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                         <span>
                             MODE // <span className="font-bold text-st-red-700 dark:text-amber-400">{analysisModeLabels[analysisMode]}</span>
                         </span>
@@ -712,7 +717,7 @@ const App: FC = () => {
                             <kbd className="text-[9px] font-bold px-1 py-0.5 bg-black/5 dark:bg-white/10 rounded-[1px]">⌘K</kbd>
                         </button>
                     </div>
-                    <div>
+                    <div className="whitespace-nowrap">
                         VERTICES <span className="font-bold text-[var(--lab-ink)]">{graph.nodes.length}</span>
                         <span className="mx-2 text-[var(--lab-line)]">•</span>
                         EDGES <span className="font-bold text-[var(--lab-ink)]">{graph.edges.length}</span>

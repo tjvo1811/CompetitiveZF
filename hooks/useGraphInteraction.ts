@@ -15,25 +15,48 @@ export function useGraphInteraction(
 ) {
     const [edgeStartNode, setEdgeStartNode] = useState<SimulationNode | null>(null);
 
-    // --- Effect: Reset state on graph changes ---
+    // Clear the pending edge when leaving the tool or removing its starting node.
     useEffect(() => {
-        if (edgeStartNode && !graph.nodes.some(n => n.id === edgeStartNode.id)) {
+        if (edgeStartNode && (inputMode !== 'visual' || visualEditorTool !== 'addEdge' || !graph.nodes.some(n => n.id === edgeStartNode.id))) {
             setEdgeStartNode(null);
         }
-    }, [graph, edgeStartNode]);
+    }, [graph, edgeStartNode, inputMode, visualEditorTool]);
 
     // --- Effect: Interactivity and Event Listeners ---
     useEffect(() => {
         const { svg, nodeElements, zoomHandler, dragHandler, linkGroup } = selectionsRef.current;
-        const tooltip = tooltipRef.current ? d3.select(tooltipRef.current) : null;
+        const tooltipNode = tooltipRef.current;
+        const tooltip = tooltipNode ? d3.select(tooltipNode) : null;
         const linkElements = linkGroup?.selectAll<SVGLineElement, ResolvedSimulationLink>("line");
 
+        const hideTooltip = () => tooltip?.style("opacity", 0).attr('aria-hidden', 'true');
+        const positionTooltip = (event: MouseEvent) => {
+            const parent = tooltipNode?.offsetParent as HTMLElement | null;
+            if (!tooltipNode || !parent) return;
+
+            // The label is positioned inside the canvas, not the page or zoomed SVG.
+            const [x, y] = d3.pointer(event, parent);
+            const gap = 15;
+            const padding = 8;
+            const width = tooltipNode.offsetWidth;
+            const height = tooltipNode.offsetHeight;
+            const left = x + gap + width <= parent.clientWidth - padding ? x + gap : x - gap - width;
+            const top = y - gap >= padding ? y - gap : y + gap;
+
+            tooltip
+                ?.style("left", `${Math.max(padding, Math.min(left, parent.clientWidth - width - padding))}px`)
+                .style("top", `${Math.max(padding, Math.min(top, parent.clientHeight - height - padding))}px`);
+        };
+
         const cleanup = () => {
-            svg?.on("click", null).style('cursor', 'auto').on('wheel.zoom', null);
+            svg?.on("click", null).style('cursor', 'auto').on('.zoom', null).on('.tooltip', null);
             nodeElements?.on("click", null).on('.drag', null).style('cursor', 'auto');
             linkElements?.on("click", null).style('cursor', 'auto');
-            tooltip?.style("opacity", 0);
-            nodeElements?.on("mouseover", null).on("mousemove", null).on("mouseout", null);
+            hideTooltip();
+            nodeElements?.on('.tooltip', null);
+            window.removeEventListener('blur', hideTooltip);
+            window.removeEventListener('resize', hideTooltip);
+            window.removeEventListener('scroll', hideTooltip, true);
         };
 
         cleanup();
@@ -105,15 +128,18 @@ export function useGraphInteraction(
         }
 
         if (tooltip) {
-            nodeElements.on("mouseover", (event, d) => {
-                tooltip.style("opacity", 1).text("ID: ");
+            nodeElements.on("mouseenter.tooltip", (event, d) => {
+                tooltip.text("ID: ");
                 tooltip.append("strong").text(d.id);
-                tooltip.style("left", `${event.pageX + 15}px`).style("top", `${event.pageY - 15}px`);
-            }).on("mousemove", (event) => {
-                tooltip.style("left", `${event.pageX + 15}px`).style("top", `${event.pageY - 15}px`);
-            }).on("mouseout", () => {
-                tooltip.style("opacity", 0);
-            });
+                positionTooltip(event);
+                tooltip.style("opacity", 1).attr('aria-hidden', 'false');
+            }).on("mousemove.tooltip", positionTooltip).on("mouseleave.tooltip", hideTooltip);
+            // Capture before D3's drag/zoom handlers stop event propagation.
+            svg.on('pointerdown.tooltip wheel.tooltip contextmenu.tooltip', hideTooltip, { capture: true })
+                .on('mouseleave.tooltip', hideTooltip);
+            window.addEventListener('blur', hideTooltip);
+            window.addEventListener('resize', hideTooltip);
+            window.addEventListener('scroll', hideTooltip, true);
         }
 
         return cleanup;

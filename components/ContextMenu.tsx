@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Trash2Icon, Share2Icon, MousePointerIcon } from './IconComponents';
 
@@ -24,6 +25,18 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
     actions,
 }) => {
     const menuRef = useRef<HTMLDivElement>(null);
+    const [menuPosition, setMenuPosition] = useState(position);
+
+    useLayoutEffect(() => {
+        const menu = menuRef.current;
+        if (!isOpen || !menu) return;
+
+        const margin = 8;
+        setMenuPosition({
+            x: Math.max(margin, Math.min(position.x, document.documentElement.clientWidth - menu.offsetWidth - margin)),
+            y: Math.max(margin, Math.min(position.y, window.innerHeight - menu.offsetHeight - margin)),
+        });
+    }, [isOpen, position.x, position.y, actions]);
 
     // Close on click outside
     useEffect(() => {
@@ -39,18 +52,26 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
             }
         };
 
+        const handleScroll = (e: Event) => {
+            if (!(e.target instanceof Node) || !menuRef.current?.contains(e.target)) onClose();
+        };
+
         if (isOpen) {
             document.addEventListener('mousedown', handleClickOutside);
             document.addEventListener('keydown', handleEscape);
+            window.addEventListener('resize', onClose);
+            window.addEventListener('scroll', handleScroll, true);
         }
 
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('keydown', handleEscape);
+            window.removeEventListener('resize', onClose);
+            window.removeEventListener('scroll', handleScroll, true);
         };
     }, [isOpen, onClose]);
 
-    return (
+    return createPortal(
         <AnimatePresence>
             {isOpen && (
                 <motion.div
@@ -61,11 +82,11 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
                     transition={{ duration: 0.1 }}
                     style={{
                         position: 'fixed',
-                        left: position.x,
-                        top: position.y,
+                        left: menuPosition.x,
+                        top: menuPosition.y,
                         zIndex: 100,
                     }}
-                    className="bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 min-w-[160px] overflow-hidden"
+                    className="bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 min-w-[min(160px,calc(100%-16px))] max-w-[calc(100%-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto"
                 >
                     {actions.map((action, index) => {
                         const Icon = action.icon;
@@ -93,7 +114,8 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
                     })}
                 </motion.div>
             )}
-        </AnimatePresence>
+        </AnimatePresence>,
+        document.body,
     );
 };
 
@@ -140,4 +162,3 @@ export const getEdgeContextActions = (
 ];
 
 export default ContextMenu;
-
